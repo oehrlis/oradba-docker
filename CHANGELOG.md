@@ -18,3 +18,10 @@ All notable changes to this project are documented here. Format:
   leftovers)
 - Workarounds for three keystore defects of odb_autoupgrade 0.6.1, applied only to that version and named in
   the build log
+
+### Measured
+
+- 2026-12-02, Docker Desktop arm64: `make build RU=19.33 EDITION=EE` green - builder RUN 8.9 min (download from
+  cache, `create_home` 8.7 min, relink `uniaud_on` 7 s), slim 8.1 -> 5.9 GB; image `oradba/database:19.33-ee`
+  10.2 GB (layers: OS 307 MB, preinstall 347 MB, home 6.23 GB); `make test` 17/17 green. gcc stays as dependency
+  of the Oracle preinstall RPM

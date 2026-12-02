@@ -4,7 +4,6 @@ Plan and decisions: `oradba-labs/tasks/plan-oradba-docker.md`. Only open tasks; 
 
 ## M1 / M2 - first image
 
-- [-] 19c EE arm64 RU 19.33 home image: `make build` + `make test` green [P1]
 - [ ] Runtime nach Oracle-Container-Muster (`runOracle.sh`, Hooks, Locks, Healthcheck, Stop) auf den
   oradba-Bausteinen [wartet: oradba] [P1]
 - [ ] Engine-Workarounds entfernen, odb_autoupgrade-Fix-Release pinnen [wartet: odb_autoupgrade] [P1]

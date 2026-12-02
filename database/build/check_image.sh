@@ -68,7 +68,15 @@ main() {
     check "hook directories setup/ and startup/" test -d /opt/oracle/scripts/setup -a -d /opt/oracle/scripts/startup
     absent java
     absent expect
-    absent gcc
+    # gcc/make/binutils are dependencies of the Oracle preinstall RPM (and needed
+    # for a runtime relink) - allowed only if nothing else pulls them in
+    local gcc_users
+    gcc_users=$(rpm -q --whatrequires gcc 2>/dev/null || true)
+    if [[ "${gcc_users}" == oracle-*-preinstall-* || "${gcc_users}" == *"no package requires"* ]]; then
+        pass "gcc only as preinstall RPM dependency (${gcc_users%%$'\n'*})"
+    else
+        fail "gcc required by: ${gcc_users//$'\n'/ }"
+    fi
     check "no odb_autoupgrade engine" test ! -e /opt/oracle/local/odb_autoupgrade
     check "no /stage directory" test ! -e /stage
     check "no .patch_storage" test ! -e "${ORACLE_HOME}/.patch_storage"
