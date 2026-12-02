@@ -45,6 +45,7 @@ RELEASE="" RU="" EDITION="EE" ARCH="" ENGINE_VERSION="" ENGINE_SHA256=""
 DRY_RUN="FALSE"
 SKIP_RELINK="FALSE"
 AU_ENV=()
+PROFILE_ENV=()
 
 log_info()  { echo "$(date '+%Y-%m-%d %H:%M:%S') INFO  ${SCRIPT_NAME}: $*"; }
 log_warn()  { echo "$(date '+%Y-%m-%d %H:%M:%S') WARN  ${SCRIPT_NAME}: $*" >&2; }
@@ -66,7 +67,7 @@ Options:
   -u, --ru              Release update, selects config/<ru>.<arch>.profile
   -e, --edition         EE or SE2 (default EE)
   -a, --arch            Docker TARGETARCH (arm64|amd64)
-      --engine-version  odb_autoupgrade release (e.g. 0.6.1)
+      --engine-version  odb_autoupgrade release (e.g. 0.6.3)
       --engine-sha256   SHA256 of the release tarball
       --skip-relink     Do not relink uniaud_on (Unified Auditing stays mixed mode)
   -d, --dry-run         Check inputs and print the plan, change nothing
@@ -134,6 +135,13 @@ load_config() {
     [[ -n "${BASE_ZIP:-}" && "${BASE_ZIP_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] \
         || die "${base_env##*/}: BASE_ZIP and BASE_ZIP_SHA256 required"
     log_info "profile ${PROFILE_FILE##*/}: $(grep -E '^AU_PATCH=' "${PROFILE_FILE}")"
+    PROFILE_ENV=()
+    local key line
+    for key in AU_PLATFORM AU_TARGET_VERSION AU_GOLD_IMAGE; do
+        line=$(grep -E "^${key}=" "${PROFILE_FILE}" || true)
+        [[ -n "${line}" ]] || die "${PROFILE_FILE##*/}: ${key} missing"
+        PROFILE_ENV+=("${line}")
+    done
 }
 
 # ------------------------------------------------------------------------------
@@ -158,9 +166,9 @@ stage_base_zip() {
 
 # ------------------------------------------------------------------------------
 # Function: install_engine
-# Purpose.: Download the pinned odb_autoupgrade release, verify, extract, patch
+# Purpose.: Download the pinned odb_autoupgrade release, verify, extract
 # Returns.: 0 ok, exits 1 on checksum mismatch
-# Depends.: curl, sha256sum, tar, perl
+# Depends.: curl, sha256sum, tar
 # ------------------------------------------------------------------------------
 install_engine() {
     local tgz="/tmp/odb_autoupgrade-${ENGINE_VERSION}.tar.gz" sum
@@ -171,7 +179,6 @@ install_engine() {
     tar -xzf "${tgz}" -C "${ENGINE_DIR}"
     rm -f "${tgz}"
     install -m 0644 "${PROFILE_FILE}" "${ENGINE_DIR}/etc/profiles/image.profile"
-    engine_workarounds
     chown -R oracle:oinstall "${ENGINE_DIR}"
     chmod -R go-w "${ENGINE_DIR}"
     # the keystore step already needs the JAR (au_run.sh -load_password)
@@ -181,36 +188,11 @@ install_engine() {
 }
 
 # ------------------------------------------------------------------------------
-# Function: engine_workarounds
-# Purpose.: Patch known defects of odb_autoupgrade 0.6.1 (keystore creation)
-# Returns.: 0 ok, exits 1 if a patch does not apply
-# Notes...: Each patch is named in the log. Remove with the engine fix release
-#           (oradba-labs tasks/plan-oradba-docker.md, findings phase 1).
-# ------------------------------------------------------------------------------
-engine_workarounds() {
-    if [[ "${ENGINE_VERSION}" != "0.6.1" ]]; then
-        log_info "no engine workarounds for odb_autoupgrade ${ENGINE_VERSION}"
-        return 0
-    fi
-    local env_sh="${ENGINE_DIR}/lib/au_env.sh" ks_sh="${ENGINE_DIR}/bin/au_keystore.sh"
-    # 1: keep global.keystore for -load_password (no -mode given)
-    perl -pi -e 's/&& "\$\{_mode\}" != "download"/&& -n "\${_mode}" && "\${_mode}" != "download"/' "${env_sh}"
-    # shellcheck disable=SC2016  # literal ${_mode} in the patched source
-    grep -q -- '-n "${_mode}" && "${_mode}" != "download"' "${env_sh}" || die "engine workaround 1 not applied"
-    # 2: expect anchors ^ at the buffer start, the MOS> prompt never matches
-    perl -pi -e 's/-re \{\^MOS>/-re {MOS>/' "${ks_sh}"
-    grep -q -- '-re {MOS>' "${ks_sh}" || die "engine workaround 2 not applied"
-    # 3: the auto-login prompt shows [YES|NO|SHARED], the pattern expects one value
-    perl -pi -e 's/-re \{Select auto-login mode\.\*\\\[\(YES\|NO\|SHARED\)\\\]\.\*\}/-re {Select auto-login mode.*\\[YES\\|NO\\|SHARED\\]}/' "${ks_sh}"
-    grep -q -- 'auto-login mode.\*\\\[YES\\|NO' "${ks_sh}" || die "engine workaround 3 not applied"
-    log_warn "odb_autoupgrade 0.6.1: 3 keystore workarounds applied (global.keystore, MOS> prompt, auto-login prompt)"
-}
-
-# ------------------------------------------------------------------------------
 # Function: prepare_keystore
 # Purpose.: Create the MOS keystore in the tmpfs with a throwaway password
 # Returns.: 0 ok, exits 1 if a secret is missing or creation fails
-# Notes...: Never with -v: the AutoUpgrade console echoes the input.
+# Notes...: --check --allow-unverified: without mkstore (no home in the builder)
+#           PKEY1/PKEY2 cannot be verified; the engine still prints the WARN.
 # ------------------------------------------------------------------------------
 prepare_keystore() {
     local raw pw rc=0
@@ -228,12 +210,9 @@ prepare_keystore() {
         --workdir "${STAGE_KEYSTORE}" --mos-pass-file /run/secrets/mos_pass \
         --ks-pass-file "${STAGE_KEYSTORE}/.ks_pass" --auto-login YES
     rm -f "${STAGE_KEYSTORE}/.ks_pass"
-    as_oracle "${ENGINE_DIR}/bin/au_keystore.sh" --check --workdir "${STAGE_KEYSTORE}" || rc=$?
-    case "${rc}" in
-        0) log_info "keystore check ok" ;;
-        2) log_warn "keystore check: PKEY1/PKEY2 unverified (no mkstore in the builder) - continuing" ;;
-        *) die "keystore check failed (rc=${rc})" ;;
-    esac
+    as_oracle "${ENGINE_DIR}/bin/au_keystore.sh" --check --allow-unverified --workdir "${STAGE_KEYSTORE}" || rc=$?
+    [[ "${rc}" -eq 0 ]] || die "keystore check failed (rc=${rc})"
+    log_info "keystore check ok (PKEY1/PKEY2 unverified without mkstore - allowed)"
 }
 
 # ------------------------------------------------------------------------------
@@ -330,6 +309,9 @@ main() {
         AU_EDITION="${EDITION}"
         AU_INVENTORY_LOCATION="${ORACLE_INVENTORY}"
         AU_INVENTORY_GROUP=oinstall
+        # platform/release for every engine call, not only --profile ones: the engine
+        # validates the AU_PATCH pin file of the download cache on each call
+        "${PROFILE_ENV[@]}"
     )
     if [[ "${DRY_RUN}" == "TRUE" ]]; then
         log_info "DRY-RUN: would stage ${BASE_ZIP}, install engine ${ENGINE_VERSION}, create keystore, download, create_home ${ORACLE_HOME}, relink, slim"

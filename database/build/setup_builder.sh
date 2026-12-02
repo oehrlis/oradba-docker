@@ -32,7 +32,7 @@ usage() {
     cat <<EOF
 Usage: ${SCRIPT_NAME} [OPTIONS]
 
-  Install the builder packages (Java 11, expect, gettext, zip, unzip, perl, gcc, make).
+  Install the builder packages (Java 11, expect, gettext, zip, unzip, gcc, make).
 
 Options:
   -d, --dry-run   Show the packages, change nothing
@@ -55,7 +55,7 @@ main() {
             *) log_error "Unknown option $1"; usage >&2; exit 1 ;;
         esac
     done
-    local pkgs=(java-11-openjdk-headless expect gettext zip unzip perl-interpreter gcc make binutils curl)
+    local pkgs=(java-11-openjdk-headless expect gettext zip unzip gcc make binutils curl)
     if [[ "${DRY_RUN}" == "TRUE" ]]; then
         log_info "DRY-RUN: dnf install ${pkgs[*]}"
         return 0

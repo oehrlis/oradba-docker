@@ -40,8 +40,8 @@ ARG ORACLE_RELEASE=19
 ARG ORACLE_RU=19.33
 ARG ORACLE_EDITION=EE
 ARG TARGETARCH
-ARG ENGINE_VERSION=0.6.1
-ARG ENGINE_SHA256=198fbc48fe56d53920aae6e5f5954f26f214f42343409a091efce4bfad37bc8b
+ARG ENGINE_VERSION=0.6.3
+ARG ENGINE_SHA256=f70051e71043492d0642f913409e3927873f32e7fb4aaf18568547af5ac9f05b
 COPY database/build/setup_builder.sh database/build/build_home.sh /opt/oracle/build/
 COPY database/config/${ORACLE_RELEASE}/ /opt/oracle/build/config/
 RUN /opt/oracle/build/setup_builder.sh

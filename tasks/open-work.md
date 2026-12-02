@@ -6,7 +6,6 @@ Plan and decisions: `oradba-labs/tasks/plan-oradba-docker.md`. Only open tasks; 
 
 - [ ] Runtime nach Oracle-Container-Muster (`runOracle.sh`, Hooks, Locks, Healthcheck, Stop) auf den
   oradba-Bausteinen [wartet: oradba] [P1]
-- [ ] Engine-Workarounds entfernen, odb_autoupgrade-Fix-Release pinnen [wartet: odb_autoupgrade] [P1]
 - [ ] `base19` in oradba-labs auf das Image umstellen, gruener Lauf (Neubau, Neustart, reset, verify),
   Image-Wechsel RU n -> n+1 mit automatischem datapatch [P1]
 - [ ] Push nach OCIR (ACE-Tenant, Namespace nur lokal), Tag v0.1.0 [P2]

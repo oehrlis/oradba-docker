@@ -16,8 +16,10 @@ All notable changes to this project are documented here. Format:
   release 19.19 ARM from `software/` with pinned SHA256
 - `database/build/check_image.sh`: image test (RU, patches, Unified Auditing pure mode, root scripts, no build
   leftovers)
-- Workarounds for three keystore defects of odb_autoupgrade 0.6.1, applied only to that version and named in
-  the build log
+- Engine odb_autoupgrade 0.6.3 (published asset, sha256 `f70051e7...f05b`): fixes the keystore defects found
+  here; the interim 0.6.1 workarounds and perl in the builder are gone, `--check --allow-unverified` replaces
+  the exit-2 handling. Every engine call gets AU_PLATFORM, AU_TARGET_VERSION and AU_GOLD_IMAGE from the profile
+  (the engine validates the AU_PATCH pin file of the download cache on each call - CSPU is valid on ARM only)
 
 ### Measured
 
@@ -25,3 +27,4 @@ All notable changes to this project are documented here. Format:
   cache, `create_home` 8.7 min, relink `uniaud_on` 7 s), slim 8.1 -> 5.9 GB; image `oradba/database:19.33-ee`
   10.2 GB (layers: OS 307 MB, preinstall 347 MB, home 6.23 GB); `make test` 17/17 green. gcc stays as dependency
   of the Oracle preinstall RPM
+- 2026-12-02, engine 0.6.3: build green again (`create_home` 7.8 min), `make test` all checks passed, 10.2 GB
