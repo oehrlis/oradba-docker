@@ -1,0 +1,4 @@
+# Build context = repo root; only database/ is needed. The base release zip
+# comes through the named build context "software", never the main context.
+*
+!database/

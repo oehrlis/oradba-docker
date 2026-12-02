@@ -1,0 +1,23 @@
+# Oracle binaries, patches and gold images never go into this public repo
+software/*
+!software/README.md
+*.zip
+*.rpm
+*.tar.gz
+*.p12
+*.sso
+# Local overrides, logs, throwaway work directories
+*.log
+.work/
+.DS_Store
+
+# aitk-managed - do not commit (deployed from ai-toolkit)
+# A project-own file under these paths needs an explicit `git add -f`.
+.claude/skills/
+.claude/rules/
+.claude/commands/
+.claude/agents/
+.claude/worktrees/
+.claude/settings.local.json
+.claude/settings.json
+.github/copilot-instructions.md
