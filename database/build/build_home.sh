@@ -174,7 +174,10 @@ install_engine() {
     engine_workarounds
     chown -R oracle:oinstall "${ENGINE_DIR}"
     chmod -R go-w "${ENGINE_DIR}"
-    log_info "odb_autoupgrade ${ENGINE_VERSION} installed (SHA256 ok)"
+    # the keystore step already needs the JAR (au_run.sh -load_password)
+    as_oracle "${ENGINE_DIR}/bin/au_update_jar.sh" --yes
+    [[ -f "${ENGINE_DIR}/jar/autoupgrade.jar" ]] || die "autoupgrade.jar missing after au_update_jar.sh"
+    log_info "odb_autoupgrade ${ENGINE_VERSION} installed (SHA256 ok), autoupgrade.jar in place"
 }
 
 # ------------------------------------------------------------------------------
@@ -240,7 +243,6 @@ prepare_keystore() {
 # ------------------------------------------------------------------------------
 build_home_au() {
     local cfg="${ENGINE_DIR}/etc/au_patch.cfg"
-    as_oracle "${ENGINE_DIR}/bin/au_update_jar.sh" --yes
     as_oracle "${ENGINE_DIR}/bin/au_run.sh" --profile image -config "${cfg}" -patch -mode download -noconsole
     as_oracle "${ENGINE_DIR}/bin/au_run.sh" --profile image -config "${cfg}" -patch -mode create_home -noconsole
     [[ -x "${ORACLE_HOME}/bin/oracle" ]] || die "create_home finished but ${ORACLE_HOME}/bin/oracle is missing"
@@ -314,12 +316,15 @@ main() {
     parse_args "$@"
     log_info "Starting ${SCRIPT_NAME} ${VERSION}: ${RELEASE} RU ${RU} ${EDITION} ${ARCH}, engine ${ENGINE_VERSION}"
     load_config
+    # fresh per build: AutoUpgrade resumes an aborted job found in an old log dir
+    local au_log_dir
+    au_log_dir="/tmp/au-logs-$(date +%Y%m%d%H%M%S)"
     AU_ENV=(
         HOME=/home/oracle
         PATH=/usr/local/bin:/usr/bin:/bin
         AU_DOWNLOAD_FOLDER="${STAGE_PATCHES}"
         AU_KEYSTORE="${STAGE_KEYSTORE}"
-        AU_LOG_DIR="/tmp/au-logs-$(date +%Y%m%d%H%M%S)"
+        AU_LOG_DIR="${au_log_dir}"
         AU_TARGET_HOME="${ORACLE_HOME}"
         AU_ORACLE_BASE="${ORACLE_BASE}"
         AU_EDITION="${EDITION}"
@@ -330,6 +335,8 @@ main() {
         log_info "DRY-RUN: would stage ${BASE_ZIP}, install engine ${ENGINE_VERSION}, create keystore, download, create_home ${ORACLE_HOME}, relink, slim"
         return 0
     fi
+    # AutoUpgrade fails at once (and silently without -v) if global_log_dir is missing
+    install -d -o oracle -g oinstall "${au_log_dir}"
     stage_base_zip
     install_engine
     prepare_keystore
