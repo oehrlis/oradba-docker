@@ -10,6 +10,8 @@ All notable changes to this project are documented here. Format:
 - Public repo: `tasks/`, `.claude/aitk.toml`, `CLAUDE.local.md`, `prompts/` and `.mcp.json` gitignored, `tasks/`
   and `aitk.toml` untracked (files stay local, no history rewrite); private references moved from `CLAUDE.md`
   to `CLAUDE.local.md` (Rule claude-code "Public Repos")
+- `tasks` can be a symlink to a local working-notes folder; `.gitignore` matches `tasks` without the trailing
+  slash, which only matches directories, not the symlink
 
 ### Added
 

@@ -23,7 +23,7 @@ software/*
 .github/copilot-instructions.md
 
 # Public repo (Rule claude-code "Public Repos"): working state stays local, never in the public tree
-tasks/
+tasks
 CLAUDE.local.md
 .claude/aitk.toml
 prompts/
