@@ -22,6 +22,13 @@ All notable changes to this project are documented here. Format:
   gets AU_PLATFORM, AU_TARGET_VERSION and AU_GOLD_IMAGE from the profile (download, create_home and deploy
   validate AU_PATCH, also from the pin file of the download cache - CSPU is valid on ARM only)
 
+### Fixed
+
+- CI lint was red on every push: the hadolint action v3.1.0 ships hadolint 2.12.0, which flags DL3006 on
+  `FROM ${OL_IMAGE}`; locally 2.15.1 is clean. CI now runs pinned containers with the local versions (shellcheck
+  0.11.0, hadolint 2.15.1, markdownlint-cli 0.50.1), every step runs even after a failure, and `make lint-ci`
+  runs the same versions locally (`make tag` depends on it)
+
 ### Measured
 
 - 2026-12-02, Docker Desktop arm64: `make build RU=19.33 EDITION=EE` green - builder RUN 8.9 min (download from

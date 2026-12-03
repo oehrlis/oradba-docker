@@ -67,6 +67,21 @@ lint-markdown: ## markdownlint all Markdown files
 	@markdownlint '**/*.md'
 	@echo "markdownlint: clean"
 
+# CI tool versions (.github/workflows/lint.yml) - local brew versions can differ:
+# hadolint 2.12 (old action) flagged DL3006 on FROM ${OL_IMAGE}, 2.15 does not
+SHELLCHECK_IMAGE   ?= koalaman/shellcheck:v0.11.0
+HADOLINT_IMAGE     ?= hadolint/hadolint:v2.15.1
+MARKDOWNLINT_CLI   ?= markdownlint-cli@0.50.1
+
+.PHONY: lint-ci
+lint-ci: ## Lint with exactly the CI tool versions (pinned containers / npx)
+	@docker run --rm -v "$(CURDIR):/mnt" -w /mnt $(SHELLCHECK_IMAGE) --shell=bash $(SHELL_FILES)
+	@echo "shellcheck ($(SHELLCHECK_IMAGE)): clean"
+	@docker run --rm -i $(HADOLINT_IMAGE) < database/Dockerfile
+	@echo "hadolint ($(HADOLINT_IMAGE)): clean"
+	@npx --yes $(MARKDOWNLINT_CLI) '**/*.md'
+	@echo "markdownlint ($(MARKDOWNLINT_CLI)): clean"
+
 .PHONY: secrets
 secrets: ## gitleaks over the working tree and the git history
 	@gitleaks detect --source . --no-banner --redact
@@ -76,7 +91,7 @@ secrets: ## gitleaks over the working tree and the git history
 check: lint secrets ## Lint + secret scan (run before every commit and tag)
 
 .PHONY: tag
-tag: check ## Tag v$(VERSION) and push branch + tag
+tag: check lint-ci ## Tag v$(VERSION) and push branch + tag (CI tool versions first)
 	@git diff --quiet && git diff --cached --quiet || { echo "ERROR: working tree not clean" >&2; exit 1; }
 	@git tag -a "v$(VERSION)" -m "oradba-docker v$(VERSION)"
 	@git push origin "$$(git rev-parse --abbrev-ref HEAD)"

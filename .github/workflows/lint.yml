@@ -1,5 +1,8 @@
 name: lint
 
+# Same tool versions as the local "make lint-ci" (pinned containers / npx), so a
+# green local run means a green CI run. Bump the versions here and in the Makefile.
+
 on:
   push:
     branches: [main]
@@ -15,18 +18,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: shellcheck
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
-          shellcheck --version | head -2
-          shellcheck --shell=bash bin/*.sh database/build/*.sh
-      - name: hadolint
-        uses: hadolint/hadolint-action@v3.1.0
-        with:
-          dockerfile: database/Dockerfile
-      - name: markdownlint
-        run: npx --yes markdownlint-cli@0.41.0 '**/*.md'
+      - name: shellcheck 0.11.0
+        if: ${{ !cancelled() }}
+        run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 --shell=bash bin/*.sh database/build/*.sh
+      - name: hadolint 2.15.1
+        if: ${{ !cancelled() }}
+        run: docker run --rm -i hadolint/hadolint:v2.15.1 < database/Dockerfile
+      - name: markdownlint-cli 0.50.1
+        if: ${{ !cancelled() }}
+        run: npx --yes markdownlint-cli@0.50.1 '**/*.md'
       - name: gitleaks
+        if: ${{ !cancelled() }}
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
