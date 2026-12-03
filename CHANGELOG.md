@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format:
 
 ## [Unreleased]
 
+### Security
+
+- Public repo: `tasks/`, `.claude/aitk.toml`, `CLAUDE.local.md`, `prompts/` and `.mcp.json` gitignored, `tasks/`
+  and `aitk.toml` untracked (files stay local, no history rewrite); private references moved from `CLAUDE.md`
+  to `CLAUDE.local.md` (Rule claude-code "Public Repos")
+
 ### Added
 
 - Repository scaffold: Makefile (`build`, `test`, `check-software`, `lint`, `secrets`, `check`, `tag`), lint CI,

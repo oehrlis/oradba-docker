@@ -21,3 +21,10 @@ software/*
 .claude/settings.local.json
 .claude/settings.json
 .github/copilot-instructions.md
+
+# Public repo (Rule claude-code "Public Repos"): working state stays local, never in the public tree
+tasks/
+CLAUDE.local.md
+.claude/aitk.toml
+prompts/
+.mcp.json

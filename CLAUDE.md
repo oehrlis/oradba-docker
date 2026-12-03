@@ -4,9 +4,9 @@
 
 Container images for Oracle Database **EE and SE2, 19c and 26ai**, each with a defined RU/MRP/CSPU level, also on
 Linux ARM (Oracle publishes no ARM images with current RUs). Oracle Free stays the image Oracle builds - not here.
-Layer S2 (images) of the lab architecture (`~/notes/prompts/lab-architecture.md`); consumers are the labs in
-`oradba-labs` (`DB19_IMAGE` / `DB26_IMAGE` in `lab.env`). This repo is **public**. Plan and decisions:
-`oradba-labs/tasks/plan-oradba-docker.md`.
+Layer S2 (images) of the lab architecture; consumers are the labs in `oradba-labs` (`DB19_IMAGE` /
+`DB26_IMAGE` in `lab.env`). This repo is **public**: working state (`tasks/`) and private references
+(plan, PKM) live in the gitignored `CLAUDE.local.md` and `tasks/`.
 
 ## Rules
 
@@ -36,7 +36,7 @@ make lint | secrets | check | tag
 
 ## Task management
 
-`tasks/open-work.md` is the one checkbox file of this repo.
+`tasks/open-work.md` is the one checkbox file of this repo - `tasks/` is local and gitignored (public repo).
 
 ## Rules (always active)
 
