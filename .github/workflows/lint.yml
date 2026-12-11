@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
       - name: shellcheck 0.11.0
         if: ${{ !cancelled() }}
-        run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 --shell=bash bin/*.sh database/build/*.sh
+        run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 --shell=bash bin/*.sh database/build/*.sh database/runtime/*.sh database/test/*.sh
       - name: hadolint 2.15.1
         if: ${{ !cancelled() }}
         run: docker run --rm -i hadolint/hadolint:v2.15.1 < database/Dockerfile

@@ -5,8 +5,8 @@
 # Name.......: check_image.sh
 # Author.....: Stefan Oehrli (oes) stefan.oehrli@oradba.ch
 # Editor.....: Stefan Oehrli
-# Date.......: 2026-12-02
-# Version....: 0.1.0
+# Date.......: 2026-12-11
+# Version....: 0.2.0
 # Purpose....: Verify a built image from inside: RU and patches, Unified Auditing
 #              linked, root scripts run, and no build leftovers (Java, AutoUpgrade,
 #              keystore, zips, compilers) in the final image.
@@ -18,6 +18,7 @@
 # ------------------------------------------------------------------------------
 # CHANGE LOG:
 # 2026-12-02  oes  Initial release                                    0.1.0
+# 2026-12-11  oes  Runtime checks (oradba, entrypoint, healthcheck)  0.2.0
 # ------------------------------------------------------------------------------
 set -euo pipefail
 SCRIPT_NAME=$(basename "$0")
@@ -66,6 +67,18 @@ main() {
     check "oracle UID 54321" test "$(id -u oracle)" = 54321
     check "data directory /opt/oracle/oradata" test -d /opt/oracle/oradata
     check "hook directories setup/ and startup/" test -d /opt/oracle/scripts/setup -a -d /opt/oracle/scripts/startup
+    # runtime: oradba lifecycle scripts and the Oracle image interface
+    check "oradba installed (oradba_dbca/dbctl/datapatch)" test -x /opt/oracle/local/oradba/bin/oradba_dbca.sh -a \
+        -x /opt/oracle/local/oradba/bin/oradba_dbctl.sh -a -x /opt/oracle/local/oradba/bin/oradba_datapatch.sh
+    check "ORADBA_LOG writable" test -w "${ORADBA_LOG:-/nonexistent}"
+    local f
+    for f in runOracle.sh runUserScripts.sh checkDBStatus.sh checkDBLockStatus.sh setPassword.sh startUp.sh shutDown.sh; do
+        check "runtime ${f}" test -x "/opt/oracle/${f}"
+    done
+    check "/docker-entrypoint-initdb.d -> /opt/oracle/scripts" test "$(readlink /docker-entrypoint-initdb.d)" = /opt/oracle/scripts
+    check "runOracle.sh --dry-run (empty oradata -> create plan)" /opt/oracle/runOracle.sh --dry-run
+    check "unknown AUTO_DATAPATCH value is an error" bash -c '! AUTO_DATAPATCH=maybe /opt/oracle/runOracle.sh --dry-run'
+    check "healthcheck unhealthy without a database" bash -c '! /opt/oracle/checkDBLockStatus.sh'
     absent java
     absent expect
     # gcc/make/binutils are dependencies of the Oracle preinstall RPM (and needed

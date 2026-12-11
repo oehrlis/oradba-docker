@@ -24,11 +24,31 @@ All notable changes to this project are documented here. Format:
   release 19.19 ARM from `software/` with pinned SHA256
 - `database/build/check_image.sh`: image test (RU, patches, Unified Auditing pure mode, root scripts, no build
   leftovers)
+- Database runtime with the interface of the Oracle Database images (labs-M2): `runOracle.sh` as PID 1 (`CMD`
+  without `ENTRYPOINT`, bash with `trap` and `wait`), `runUserScripts.sh`, `checkDBStatus.sh`,
+  `checkDBLockStatus.sh`, `setPassword.sh`, `startUp.sh`, `shutDown.sh` in `/opt/oracle`. The work is done by
+  OraDBA 1.2.0 (new `oradba` stage, release tarball pinned by sha256): create with `oradba_dbca.sh` (template
+  `dbt`, components from build argument `DB_COMPONENTS`, default `security`), start with `oradba_dbctl.sh`,
+  `oradba_datapatch.sh --apply` on start (`AUTO_DATAPATCH`), probe `oradba_dbctl.sh status --check`. Lock chain
+  `create_lck`/`exist_lck`/`.nochk` with `flock`; healthcheck interval 30 s, start period 30 min; hooks stop at
+  the first error with script and exit code (`HOOK_ERROR`); password from `/run/secrets/oracle_pwd` or
+  `ORACLE_PWD`, passed on stdin; unknown switch values stop the container
+- `database/test/test_runtime.sh` and `make test-runtime` (part of `make test`): create on an empty directory
+  with `setup/` hook, restart with `startup/` hook, `docker stop` with clean shutdown in the alert log, failing
+  hook; `make test-upgrade FROM_RU=19.32`: image change on the same data with datapatch
+- 19c RU 19.32 ARM profile (previous RU, for the image change test)
+- `check_image.sh`: runtime checks (OraDBA, entrypoint scripts, dry run, unknown switch value, healthcheck)
 - Engine odb_autoupgrade 0.6.4 (published asset, sha256 `6da75fd5...c09e`; 0.6.3 fixed the keystore defects
   found here, 0.6.4 the AU_PATCH validation on -version and -load_password); the interim 0.6.1 workarounds and
   perl in the builder are gone, `--check --allow-unverified` replaces the exit-2 handling. Every engine call
   gets AU_PLATFORM, AU_TARGET_VERSION and AU_GOLD_IMAGE from the profile (download, create_home and deploy
   validate AU_PATCH, also from the pin file of the download cache - CSPU is valid on ARM only)
+
+### Changed
+
+- `oraclelinux:8` pinned by digest (`OL8_IMAGE` in the Makefile): a new upstream image invalidated every stage
+  including the 9-minute home build
+- `make test` = `test-image` (former `test`) + `test-runtime`
 
 ### Fixed
 
@@ -45,3 +65,7 @@ All notable changes to this project are documented here. Format:
   of the Oracle preinstall RPM
 - 2026-12-02, engine 0.6.3: build green again (`create_home` 7.8 min), `make test` all checks passed, 10.2 GB
 - 2026-12-03, engine 0.6.4: build green, no [ERROR] line in the full build log, `make test` all checks passed
+- 2026-12-11, runtime: dbt create with `security` (CATALOG, CATPROC, XDB, OWM, OLS, DV - all VALID; the 19.27
+  `dbmsdg.sql` defect of `trivadis/ora_db` is not in the own 19.33 home) 17-20 min on arm64 with 4 GB; restart
+  with `datapatch -prereq` 25-30 s; `docker stop` clean in 20-50 s, no ORA-00600 with bash as PID 1 (no tini
+  needed); `make test` 53 checks green. `make build RU=19.32` 19.32 image (home layer from scratch) green

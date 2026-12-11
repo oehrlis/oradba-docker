@@ -1,0 +1,3 @@
+# Follow the runtime helper sourced by the entrypoint scripts
+external-sources=true
+source-path=SCRIPTDIR

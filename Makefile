@@ -19,10 +19,15 @@ IMAGE    ?= oradba/database
 TAG      ?= $(RU)-$(shell echo $(EDITION) | tr '[:upper:]' '[:lower:]')
 # 1Password item with MOS username/password (read inside the recipe only)
 MOS_ITEM ?= op://Secrets/Oracle-MOS
-# 19c needs Oracle Linux 8 (19.19 ARM installer needs libnsl.so.2), 26ai OL9
-OL_IMAGE ?= $(if $(filter 19,$(RELEASE)),oraclelinux:8,oraclelinux:9)
+# 19c needs Oracle Linux 8 (19.19 ARM installer needs libnsl.so.2), 26ai OL9.
+# OL8 pinned by digest: a new oraclelinux:8 rebuilds every stage (home included)
+OL8_IMAGE ?= oraclelinux:8@sha256:05d79f2609e834b409117d2f7c1656aac3bb8264df69fac0f2d45b61a2afccda
+OL_IMAGE ?= $(if $(filter 19,$(RELEASE)),$(OL8_IMAGE),oraclelinux:9)
+# image change test: the older image the data is created with (make test-upgrade)
+FROM_RU  ?=
+WORK     ?= .work
 
-SHELL_FILES := $(wildcard bin/*.sh database/build/*.sh)
+SHELL_FILES := $(wildcard bin/*.sh database/build/*.sh database/runtime/*.sh database/test/*.sh)
 
 .PHONY: help
 help: ## Show this help
@@ -46,11 +51,20 @@ build: check-software ## Build IMAGE:TAG (RELEASE, RU, EDITION, ARCH); MOS login
 		--build-arg ORACLE_RU=$(RU) --build-arg ORACLE_EDITION=$(EDITION) --build-arg IMAGE_VERSION=$(VERSION) \
 		-t $(IMAGE):$(TAG) .
 
-.PHONY: test
-test: ## Check IMAGE:TAG from inside (RU, uniaud_on, root scripts, no build leftovers) and its size
+.PHONY: test test-image test-runtime test-upgrade
+test: test-image test-runtime ## Image checks + runtime lifecycle (create, restart, stop, hook error; ~25 min)
+
+test-image: ## Check IMAGE:TAG from inside (RU, uniaud_on, root scripts, oradba, no build leftovers) and its size
 	@docker image inspect $(IMAGE):$(TAG) >/dev/null 2>&1 || { echo "ERROR: image $(IMAGE):$(TAG) not found - run make build" >&2; exit 1; }
 	@docker run --rm -v "$(CURDIR)/database/build/check_image.sh:/tmp/check_image.sh:ro" $(IMAGE):$(TAG) bash /tmp/check_image.sh $(RU)
 	@echo "image size: $$(docker image inspect $(IMAGE):$(TAG) --format '{{.Size}}' | awk '{printf "%.1f GB", $$1/1e9}')"
+
+test-runtime: ## Lifecycle from outside: empty dir -> create + setup/, restart + startup/, clean stop, hook error
+	@database/test/test_runtime.sh --image $(IMAGE):$(TAG) --work $(WORK)
+
+test-upgrade: ## Image change FROM_RU -> RU on the same data, datapatch on start (make test-upgrade FROM_RU=19.32)
+	@[ -n "$(FROM_RU)" ] || { echo "ERROR: FROM_RU missing (e.g. make test-upgrade FROM_RU=19.32)" >&2; exit 1; }
+	@database/test/test_runtime.sh --image $(IMAGE):$(TAG) --from $(IMAGE):$(FROM_RU)-$(shell echo $(EDITION) | tr '[:upper:]' '[:lower:]') --work $(WORK)
 
 .PHONY: lint lint-shell lint-docker lint-markdown
 lint: lint-shell lint-docker lint-markdown ## Run all linters
@@ -85,7 +99,8 @@ lint-ci: ## Lint with exactly the CI tool versions (pinned containers / npx)
 .PHONY: secrets
 secrets: ## gitleaks over the working tree and the git history
 	@gitleaks detect --source . --no-banner --redact
-	@gitleaks detect --source . --no-git --no-banner --redact
+	@# working tree incl. untracked files; skip files over 10 MB (test data files in .work/)
+	@gitleaks detect --source . --no-git --no-banner --redact --max-target-megabytes 10
 
 .PHONY: check
 check: lint secrets ## Lint + secret scan (run before every commit and tag)

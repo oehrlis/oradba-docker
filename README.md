@@ -6,9 +6,8 @@ release updates. From outside the images behave like the Oracle container images
 paths, hooks and healthcheck), so a lab switches with one line. Differences: the patch level you choose and the
 [OraDBA](https://github.com/oehrlis/oradba) tools for interactive work.
 
-Status: **0.1.0 in progress** - the Oracle home image for 19c EE on Linux ARM builds; the database runtime
-(create, start, stop, healthcheck like the Oracle images, automatic `datapatch` after an image switch) follows
-with the OraDBA lifecycle release.
+Status: **0.1.0 in progress** - 19c EE on Linux ARM builds and runs: the database runtime creates, starts and
+stops the database like the Oracle images and runs `datapatch` on start after an image change.
 
 ## How the image is built
 
@@ -17,7 +16,8 @@ with the OraDBA lifecycle release.
 | --- | --- | --- |
 | `base` | Oracle Linux (8 for 19c, 9 for 26ai), preinstall RPM, user `oracle` (54321), `/opt/oracle` layout | yes |
 | `builder` | [odb_autoupgrade](https://github.com/oehrlis/odb_autoupgrade) (pinned): MOS keystore in a tmpfs, patch download in a cache mount, AutoUpgrade `create_home`, relink `uniaud_on`, slim | no - only home, inventory and build-info |
-| `final` | Oracle home, inventory, root scripts, labels | - |
+| `oradba` | [OraDBA](https://github.com/oehrlis/oradba) release tarball (pinned by sha256), installed to `/opt/oracle/local/oradba` | only the installed tree |
+| `final` | Oracle home, inventory, root scripts, OraDBA, runtime (`runOracle.sh` and helpers), labels, healthcheck | - |
 <!-- markdownlint-restore -->
 
 The MOS login reaches the build only as BuildKit secret (from 1Password); the keystore exists only in the tmpfs of
@@ -32,10 +32,64 @@ free disk, and the base release zip (one-time manual download, see [software/REA
 ```bash
 cp ~/Downloads/LINUX.ARM64_1919000_db_home.zip software/
 make build RU=19.33 EDITION=EE      # oradba/database:19.33-ee
-make test
+make test-image                     # checks inside the image (1 min)
+make test                           # plus the lifecycle from outside (about 25 min, see below)
+make test-upgrade FROM_RU=19.32     # image change 19.32 -> 19.33 on the same data (needs both images)
 ```
 
 `MOS_ITEM` selects the 1Password item (default `op://Secrets/Oracle-MOS`, fields `username` and `password`).
+
+## Run
+
+The interface is the one of the Oracle Database images (`container-registry.oracle.com/database/enterprise`):
+
+```bash
+docker run -d --name db19 --memory 4g -p 127.0.0.1:1521:1521 \
+    -e ORACLE_SID=CDB19 -e ORACLE_PDB=PDB1 -e ENABLE_ARCHIVELOG=true \
+    -v "$PWD/oradata:/opt/oracle/oradata" \
+    -v "$PWD/setup:/opt/oracle/scripts/setup:ro" -v "$PWD/startup:/opt/oracle/scripts/startup:ro" \
+    --secret oracle_pwd ... \
+    oradba/database:19.33-ee
+docker stop -t 120 db19               # clean SHUTDOWN IMMEDIATE (compose: stop_grace_period: 2m)
+```
+
+<!-- markdownlint-disable MD013 MD060 -->
+| Item | Behaviour |
+| --- | --- |
+| Data | `/opt/oracle/oradata` (UID 54321, bind mount of an empty directory works): data files in `<SID>/`, recovery area in `fast_recovery_area/`, spfile, password file, network files and oratab in `dbconfig/<SID>/`, marker `.<SID>.created` |
+| Empty data directory | creates the database (`oradba_dbca.sh --template-type dbt`, about 17 min on arm64 with `security`), then `setup/` hooks once, then `startup/` hooks |
+| Existing database | starts it (`oradba_dbctl.sh start -p`), `datapatch` when the SQL patch level differs from the home (`oradba_datapatch.sh --apply`), then `startup/` hooks |
+| Partial database | a create that failed leaves `oradata/<SID>` without marker in place for inspection; the next start stops with a hint instead of deleting it (Oracle deletes it) |
+| Hooks | `*.sh` (bash, as `oracle`) and `*.sql` (`sqlplus / as sysdba`) in sort order, from `/opt/oracle/scripts/{setup,startup}` (= `/docker-entrypoint-initdb.d/...`). The first failing hook stops the container with script name and exit code (`HOOK_ERROR=stop`); a SQL hook reports errors through its own `WHENEVER SQLERROR EXIT` |
+| Password | `/run/secrets/oracle_pwd` or `ORACLE_PWD` for SYS, SYSTEM and PDBADMIN; without one a password is generated and printed once. Change it later with `setPassword.sh` |
+| Healthcheck | lock chain of the EE images (`checkDBLockStatus.sh`): no database connect while the create or start runs, then `oradba_dbctl.sh status --check` (exit codes of `checkDBStatus.sh`); interval 30 s, start period 30 min |
+| Stop | SIGTERM/SIGINT -> `SHUTDOWN IMMEDIATE` (abort after `ORADBA_SHUTDOWN_TIMEOUT`, 90 s), listener stop, exit 0. Maintenance without ending the container: `shutDown.sh immediate` / `startUp.sh` |
+| Log lines | `DATABASE IS READY TO USE!`, `DATABASE SETUP WAS NOT SUCCESSFUL!` and the alert log tail as in the Oracle images, own lines start with `ORADBA:` |
+<!-- markdownlint-restore -->
+
+Environment (Oracle names): `ORACLE_SID` (ORCLCDB), `ORACLE_PDB` (ORCLPDB1), `ORACLE_PWD`, `ORACLE_CHARACTERSET`
+(AL32UTF8), `ENABLE_ARCHIVELOG`, `ENABLE_FORCE_LOGGING`, `INIT_SGA_SIZE` / `INIT_PGA_SIZE` (MB, both or none).
+Additions:
+
+<!-- markdownlint-disable MD013 MD060 -->
+| Variable | Values | Default |
+| --- | --- | --- |
+| `AUTO_DATAPATCH` | `true` / `false` - datapatch on start after an image change | `true` |
+| `DB_TEMPLATE` | `auto` / `dbt` / `seed` / `clone` - `auto` is `clone` when an RMAN backup of `oradba_dbclone.sh` (with `oradba_clone.info`) is mounted below `/opt/oracle/templates`, else `dbt` | `auto` |
+| `DB_COMPONENTS` | `minimal` / `security` (+ Label Security, Database Vault installed, not enabled) / `full` | build argument, `security` |
+| `HOOK_ERROR` | `stop` / `continue` | `stop` |
+<!-- markdownlint-restore -->
+
+An unknown value of any switch stops the container with an error - never a silent default. `ENABLE_TCPS` is not
+implemented yet (warning in the log).
+
+**Image change only upwards.** A new image with a higher RU on existing data runs `datapatch` on start. The way
+back does not work: a database on a higher RU uses a newer time zone file, and the lower home fails with
+ORA-01804 - keep a backup of `oradata` before switching. A different major release (19c -> 26ai) is an upgrade
+and is refused.
+
+**Podman:** build with `--format docker` (the OCI format drops the healthcheck); rootless with
+`--userns keep-id:uid=54321,gid=54321` so the bind-mounted data directory belongs to `oracle`.
 
 ## Available levels
 
@@ -43,6 +97,7 @@ make test
 | Release | Platform | RU | Patches | Base release |
 | --- | --- | --- | --- | --- |
 | 19c | Linux ARM | 19.33 | OJVM, OPatch, Data Pump bundle, CSPU 19.33.0.0.261117 | 19.19 ARM zip (`software/`) |
+| 19c | Linux ARM | 19.32 | OJVM, OPatch, Data Pump bundle (previous RU, for the image change test) | 19.19 ARM zip (`software/`) |
 <!-- markdownlint-restore -->
 
 Profiles: `database/config/<release>/<ru>.<arch>.profile` (odb_autoupgrade profile format).
