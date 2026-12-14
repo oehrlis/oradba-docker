@@ -5,8 +5,8 @@
 # Name.......: Dockerfile
 # Author.....: Stefan Oehrli (oes) stefan.oehrli@oradba.ch
 # Editor.....: Stefan Oehrli
-# Date.......: 2026-12-11
-# Version....: 0.1.0
+# Date.......: 2026-12-14
+# Version....: 0.2.0
 # Purpose....: Oracle Database EE/SE2 image with a defined RU/CSPU/MRP level.
 #              The Oracle home is built by AutoUpgrade (odb_autoupgrade engine)
 #              in a builder stage; nothing of the build lands in the final image.
@@ -78,7 +78,7 @@ RUN tar -xzf oradba.tar.gz ./bin/oradba_install.sh \
 FROM base AS final
 ARG ORACLE_RU=19.33
 ARG ORACLE_EDITION=EE
-ARG IMAGE_VERSION=0.1.0
+ARG IMAGE_VERSION=0.2.0
 ARG ORADBA_VERSION=1.2.0
 ARG DB_COMPONENTS=security
 COPY --from=builder /opt/oracle/product /opt/oracle/product

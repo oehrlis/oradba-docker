@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format:
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Added
 
 - `ENABLE_TCPS=true` (default `false`): `configTcps.sh` in `/opt/oracle` with the interface of the Oracle image
