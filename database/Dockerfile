@@ -5,8 +5,8 @@
 # Name.......: Dockerfile
 # Author.....: Stefan Oehrli (oes) stefan.oehrli@oradba.ch
 # Editor.....: Stefan Oehrli
-# Date.......: 2026-12-11
-# Version....: 0.1.0
+# Date.......: 2026-12-14
+# Version....: 0.2.0
 # Purpose....: Oracle Database EE/SE2 image with a defined RU/CSPU/MRP level.
 #              The Oracle home is built by AutoUpgrade (odb_autoupgrade engine)
 #              in a builder stage; nothing of the build lands in the final image.
@@ -78,7 +78,7 @@ RUN tar -xzf oradba.tar.gz ./bin/oradba_install.sh \
 FROM base AS final
 ARG ORACLE_RU=19.33
 ARG ORACLE_EDITION=EE
-ARG IMAGE_VERSION=0.1.0
+ARG IMAGE_VERSION=0.2.0
 ARG ORADBA_VERSION=1.2.0
 ARG DB_COMPONENTS=security
 COPY --from=builder /opt/oracle/product /opt/oracle/product
@@ -105,12 +105,15 @@ ENV PATH=/opt/oracle/product/19c/dbhome_1/bin:/opt/oracle/product/19c/dbhome_1/O
     PWD_FILE=setPassword.sh \
     STARTUP_FILE=startUp.sh \
     SHUT_DB_FILE=shutDown.sh \
+    CONFIG_TCPS_FILE=configTcps.sh \
     CHECKPOINT_FILE_EXTN=.created \
     ENABLE_ARCHIVELOG=false \
     AUTO_DATAPATCH=true \
     DB_TEMPLATE=auto \
     DB_COMPONENTS=${DB_COMPONENTS} \
-    HOOK_ERROR=stop
+    HOOK_ERROR=stop \
+    ENABLE_TCPS=false \
+    TCPS_PORT=2484
 LABEL org.opencontainers.image.title="oradba database ${ORACLE_RU} ${ORACLE_EDITION}" \
       org.opencontainers.image.version="${ORACLE_RU}" \
       org.opencontainers.image.source="https://github.com/oehrlis/oradba-docker" \
@@ -121,6 +124,7 @@ LABEL org.opencontainers.image.title="oradba database ${ORACLE_RU} ${ORACLE_EDIT
       com.oradba.database.build-info="/opt/oracle/build-info" \
       port.listener="1521" \
       port.oemexpress="5500" \
+      port.tcps="2484" \
       volume.data="/opt/oracle/oradata" \
       volume.setup.location1="/opt/oracle/scripts/setup" \
       volume.setup.location2="/docker-entrypoint-initdb.d/setup" \
@@ -128,7 +132,7 @@ LABEL org.opencontainers.image.title="oradba database ${ORACLE_RU} ${ORACLE_EDIT
       volume.startup.location2="/docker-entrypoint-initdb.d/startup"
 USER 54321:54321
 WORKDIR /home/oracle
-EXPOSE 1521 5500
+EXPOSE 1521 2484 5500
 # Interval 30 s; start period 30 min: a dbt create takes 18-23 min on arm64.
 # No connect while create_lck is held (dbca), see checkDBLockStatus.sh.
 HEALTHCHECK --interval=30s --timeout=30s --start-period=30m --retries=3 \

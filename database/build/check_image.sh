@@ -72,12 +72,15 @@ main() {
         -x /opt/oracle/local/oradba/bin/oradba_dbctl.sh -a -x /opt/oracle/local/oradba/bin/oradba_datapatch.sh
     check "ORADBA_LOG writable" test -w "${ORADBA_LOG:-/nonexistent}"
     local f
-    for f in runOracle.sh runUserScripts.sh checkDBStatus.sh checkDBLockStatus.sh setPassword.sh startUp.sh shutDown.sh; do
+    for f in runOracle.sh runUserScripts.sh checkDBStatus.sh checkDBLockStatus.sh setPassword.sh startUp.sh shutDown.sh configTcps.sh; do
         check "runtime ${f}" test -x "/opt/oracle/${f}"
     done
     check "/docker-entrypoint-initdb.d -> /opt/oracle/scripts" test "$(readlink /docker-entrypoint-initdb.d)" = /opt/oracle/scripts
     check "runOracle.sh --dry-run (empty oradata -> create plan)" /opt/oracle/runOracle.sh --dry-run
     check "unknown AUTO_DATAPATCH value is an error" bash -c '! AUTO_DATAPATCH=maybe /opt/oracle/runOracle.sh --dry-run'
+    check "unknown ENABLE_TCPS value is an error" bash -c '! ENABLE_TCPS=maybe /opt/oracle/runOracle.sh --dry-run'
+    check "TCPS_PORT 1521 is an error" bash -c '! ENABLE_TCPS=true TCPS_PORT=1521 /opt/oracle/runOracle.sh --dry-run'
+    check "orapki for the TCPS wallet" test -x "${ORACLE_HOME}/bin/orapki"
     check "healthcheck unhealthy without a database" bash -c '! /opt/oracle/checkDBLockStatus.sh'
     absent java
     absent expect

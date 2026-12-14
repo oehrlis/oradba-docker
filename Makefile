@@ -51,7 +51,7 @@ build: check-software ## Build IMAGE:TAG (RELEASE, RU, EDITION, ARCH); MOS login
 		--build-arg ORACLE_RU=$(RU) --build-arg ORACLE_EDITION=$(EDITION) --build-arg IMAGE_VERSION=$(VERSION) \
 		-t $(IMAGE):$(TAG) .
 
-.PHONY: test test-image test-runtime test-upgrade
+.PHONY: test test-image test-runtime test-upgrade test-tcps
 test: test-image test-runtime ## Image checks + runtime lifecycle (create, restart, stop, hook error; ~25 min)
 
 test-image: ## Check IMAGE:TAG from inside (RU, uniaud_on, root scripts, oradba, no build leftovers) and its size
@@ -61,6 +61,9 @@ test-image: ## Check IMAGE:TAG from inside (RU, uniaud_on, root scripts, oradba,
 
 test-runtime: ## Lifecycle from outside: empty dir -> create + setup/, restart + startup/, clean stop, hook error
 	@database/test/test_runtime.sh --image $(IMAGE):$(TAG) --work $(WORK)
+
+test-tcps: ## TCPS: create with ENABLE_TCPS=true, login over TCPS, restart keeps the certificate, disable (~25 min)
+	@database/test/test_runtime.sh --image $(IMAGE):$(TAG) --tcps --work $(WORK)
 
 test-upgrade: ## Image change FROM_RU -> RU on the same data, datapatch on start (make test-upgrade FROM_RU=19.32)
 	@[ -n "$(FROM_RU)" ] || { echo "ERROR: FROM_RU missing (e.g. make test-upgrade FROM_RU=19.32)" >&2; exit 1; }
@@ -99,8 +102,9 @@ lint-ci: ## Lint with exactly the CI tool versions (pinned containers / npx)
 .PHONY: secrets
 secrets: ## gitleaks over the working tree and the git history
 	@gitleaks detect --source . --no-banner --redact
-	@# working tree incl. untracked files; skip files over 10 MB (test data files in .work/)
+	@# working tree incl. untracked files; skip files over 10 MB (software zip)
 	@gitleaks detect --source . --no-git --no-banner --redact --max-target-megabytes 10
+	@echo "gitleaks: .work/ excluded (.gitleaks.toml - local test runs, gitignored)"
 
 .PHONY: check
 check: lint secrets ## Lint + secret scan (run before every commit and tag)

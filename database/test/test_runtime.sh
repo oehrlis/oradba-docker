@@ -5,8 +5,8 @@
 # Name.......: test_runtime.sh
 # Author.....: Stefan Oehrli (oes) stefan.oehrli@oradba.ch
 # Editor.....: Stefan Oehrli
-# Date.......: 2026-12-11
-# Version....: 0.1.0
+# Date.......: 2026-12-14
+# Version....: 0.2.0
 # Purpose....: Lifecycle test of an image from the outside (docker on the host):
 #              create  - empty data directory -> database, setup/ hook, healthy
 #              restart - docker stop (clean shutdown in the alert log), start ->
@@ -15,6 +15,10 @@
 #                        script name and exit code in the log
 #              upgrade - (--from IMAGE) create with IMAGE, start with the image
 #                        under test on the same data -> datapatch applied
+#              tcps    - (--tcps) create with ENABLE_TCPS=true, tnsping and login
+#                        over TCPS, restart -> same certificate, the client
+#                        wallet from before still connects; ENABLE_TCPS=false
+#                        keeps the endpoint, configTcps.sh disable removes it
 # Notes......: Runs on the host (macOS or Linux), needs docker. Each run gets
 #              its own directory below --work; it is kept (logs, data) and its
 #              path printed - remove it by hand when no longer needed.
@@ -24,6 +28,7 @@
 # ------------------------------------------------------------------------------
 # CHANGE LOG:
 # 2026-12-11  oes  Initial release                                    0.1.0
+# 2026-12-14  oes  TCPS test (--tcps)                                 0.2.0
 # ------------------------------------------------------------------------------
 set -euo pipefail
 SCRIPT_NAME=$(basename "$0")
@@ -38,6 +43,8 @@ SID="RT19"
 SID_LC="rt19"
 PDB="RTPDB1"
 DRY_RUN="FALSE"
+TCPS="FALSE"
+EXTRA_ENV=()
 FAILS=0
 RUN_DIR=""
 
@@ -50,7 +57,7 @@ fail() { log "FAIL  $*"; FAILS=$((FAILS + 1)); }
 # ------------------------------------------------------------------------------
 usage() {
     cat <<EOF
-Usage: ${SCRIPT_NAME} --image IMAGE [--from OLD_IMAGE] [OPTIONS]
+Usage: ${SCRIPT_NAME} --image IMAGE [--from OLD_IMAGE | --tcps] [OPTIONS]
 
   Create/restart/hook test of IMAGE; with --from also the image change
   OLD_IMAGE -> IMAGE on the same data (datapatch on start).
@@ -58,6 +65,7 @@ Usage: ${SCRIPT_NAME} --image IMAGE [--from OLD_IMAGE] [OPTIONS]
 Options:
   -i, --image IMAGE   Image under test (e.g. oradba/database:19.33-ee)
   -f, --from IMAGE    Older image for the upgrade test (e.g. oradba/database:19.32-ee)
+  -t, --tcps          TCPS test (ENABLE_TCPS=true, certificate kept over restarts)
   -w, --work DIR      Parent of the run directory (default: .work)
   -m, --memory SIZE   Container memory (default: 4g)
   -d, --dry-run       Show the plan, start nothing
@@ -106,6 +114,7 @@ wait_for() {
 run_db() {
     docker run -d --name "$1" --hostname "$1" --memory "${MEMORY}" \
         -e ORACLE_SID="${SID}" -e ORACLE_PDB="${PDB}" -e ENABLE_ARCHIVELOG=true \
+        "${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"}" \
         -v "${RUN_DIR}/secret:/run/secrets/oracle_pwd:ro" \
         -v "${RUN_DIR}/data:/opt/oracle/oradata" \
         -v "${RUN_DIR}/setup:/opt/oracle/scripts/setup:ro" \
@@ -176,11 +185,20 @@ EOF
 
 # ------------------------------------------------------------------------------
 # Function: cleanup
-# Purpose.: Remove the test containers (the run directory stays)
+# Purpose.: Remove the containers of this test mode (the run directory stays);
+#           only its own names, so runtime, upgrade and TCPS tests can run at
+#           the same time
 # ------------------------------------------------------------------------------
 cleanup() {
-    local c
-    for c in rt-create rt-restart rt-hookfail rt-upgrade-old rt-upgrade-new; do
+    local c names
+    if [[ -n "${FROM_IMAGE}" ]]; then
+        names="rt-upgrade-old rt-upgrade-new"
+    elif [[ "${TCPS}" == "TRUE" ]]; then
+        names="rt-tcps rt-tcps-restart rt-tcps-off"
+    else
+        names="rt-create rt-restart rt-hookfail"
+    fi
+    for c in ${names}; do
         docker rm -f "${c}" >/dev/null 2>&1 || true
     done
 }
@@ -266,6 +284,93 @@ test_upgrade() {
 }
 
 # ------------------------------------------------------------------------------
+# Function: tcps_sql
+# Purpose.: One query as SYSTEM over TCPS with a client wallet directory in the
+#           container (its sqlnet.ora points to ./, so the query runs there)
+# Args....: $1  container, $2  client wallet directory, $3  SQL
+# ------------------------------------------------------------------------------
+tcps_sql() {
+    local pwd
+    pwd=$(<"${RUN_DIR}/secret")
+    docker exec -i "$1" bash -c "cd '$2' && TNS_ADMIN='$2' sqlplus -s -L 'system/${pwd}@${PDB}'" <<EOF
+SET HEADING OFF FEEDBACK OFF PAGESIZE 0 VERIFY OFF
+$3;
+EXIT;
+EOF
+}
+
+# ------------------------------------------------------------------------------
+# Function: tcps_fingerprint
+# Purpose.: SHA256 fingerprint of the server certificate (oradba_tcps.info)
+# ------------------------------------------------------------------------------
+tcps_fingerprint() {
+    sed -n 's/^fingerprint=//p' "${RUN_DIR}/data/dbconfig/${SID}/.tls-wallet/oradba_tcps.info" 2>/dev/null || true
+}
+
+# ------------------------------------------------------------------------------
+# Function: tcps_login
+# Purpose.: tnsping and a login over TCPS, the session must report tcps
+# Args....: $1  container, $2  client wallet directory, $3  label
+# ------------------------------------------------------------------------------
+tcps_login() {
+    local c="$1" dir="$2" label="$3" proto
+    if docker exec "${c}" bash -c "cd '${dir}' && TNS_ADMIN='${dir}' tnsping ${PDB}" >"${RUN_DIR}/tnsping-${label}.log" 2>&1; then
+        pass "${label}: tnsping ${PDB} over TCPS"
+    else
+        fail "${label}: tnsping ${PDB} over TCPS (${RUN_DIR}/tnsping-${label}.log)"
+    fi
+    proto=$(tcps_sql "${c}" "${dir}" "SELECT sys_context('USERENV', 'NETWORK_PROTOCOL') FROM dual" 2>&1 || true)
+    proto="${proto//[[:space:]]/}"
+    if [[ "${proto,,}" == "tcps" ]]; then pass "${label}: login as SYSTEM over TCPS (NETWORK_PROTOCOL=tcps)"; else fail "${label}: TCPS login (got: ${proto:0:200})"; fi
+}
+
+# ------------------------------------------------------------------------------
+# Function: test_tcps
+# Purpose.: ENABLE_TCPS=true on create, restart keeps the certificate and the
+#           old client wallet still connects; ENABLE_TCPS=false keeps the
+#           endpoint with a log line; configTcps.sh disable removes it
+# ------------------------------------------------------------------------------
+test_tcps() {
+    local cw="/opt/oracle/oradata/clientWallet/${SID}" fp1 fp2 t0 lsnr
+    if grep -q 'TCPS on port 2484, certificate new' <<<"$(docker logs rt-tcps 2>&1)"; then pass "tcps: create built a new certificate"; else fail "tcps: no 'certificate new' line"; fi
+    if [[ -s "${RUN_DIR}/data/dbconfig/${SID}/.tls-wallet/cwallet.sso" && -s "${RUN_DIR}/data/clientWallet/${SID}/cwallet.sso" ]]; then
+        pass "tcps: server and client wallet in oradata"
+    else
+        fail "tcps: wallets missing in oradata"
+    fi
+    tcps_login rt-tcps "${cw}" "tcps-create"
+    fp1=$(tcps_fingerprint)
+    # copy of the client wallet as a client keeps it; inside the bind mount, so
+    # the oracle user can read it (docker cp keeps the host owner, wallet 0600)
+    cp -R "${RUN_DIR}/data/clientWallet/${SID}" "${RUN_DIR}/data/client-before"
+    stop_check rt-tcps tcps-create
+
+    log "tcps: restart with ENABLE_TCPS=true on the same data"
+    t0=${SECONDS}
+    run_db rt-tcps-restart "${IMAGE}" startup
+    if wait_for rt-tcps-restart "${START_TIMEOUT}"; then pass "tcps restart: healthy ($((SECONDS - t0))s)"; else fail "tcps restart: not healthy"; docker logs rt-tcps-restart >"${RUN_DIR}/container-tcps-restart.log" 2>&1; return 1; fi
+    if grep -q 'TCPS on port 2484, certificate kept' <<<"$(docker logs rt-tcps-restart 2>&1)"; then pass "tcps restart: certificate kept (log)"; else fail "tcps restart: no 'certificate kept' line"; fi
+    fp2=$(tcps_fingerprint)
+    if [[ -n "${fp1}" && "${fp1}" == "${fp2}" ]]; then pass "tcps restart: same SHA256 fingerprint ${fp1:0:23}..."; else fail "tcps restart: fingerprint changed ('${fp1}' -> '${fp2}')"; fi
+    tcps_login rt-tcps-restart /opt/oracle/oradata/client-before "tcps-restart-old-wallet"
+    stop_check rt-tcps-restart tcps-restart
+
+    log "tcps: start with ENABLE_TCPS=false - endpoint stays, then configTcps.sh disable"
+    EXTRA_ENV=(-e ENABLE_TCPS=false)
+    t0=${SECONDS}
+    run_db rt-tcps-off "${IMAGE}" startup
+    if wait_for rt-tcps-off "${START_TIMEOUT}"; then pass "tcps off: healthy ($((SECONDS - t0))s)"; else fail "tcps off: not healthy"; return 1; fi
+    if grep -q 'TCPS endpoint from an earlier start stays configured' <<<"$(docker logs rt-tcps-off 2>&1)"; then pass "tcps off: log says the endpoint stays"; else fail "tcps off: no 'stays configured' line"; fi
+    tcps_login rt-tcps-off "${cw}" "tcps-off"
+    if docker exec rt-tcps-off bash -c '"$ORACLE_BASE/$CONFIG_TCPS_FILE" disable' >"${RUN_DIR}/tcps-disable.log" 2>&1; then pass "tcps off: configTcps.sh disable"; else fail "tcps off: configTcps.sh disable (${RUN_DIR}/tcps-disable.log)"; fi
+    lsnr=$(docker exec rt-tcps-off lsnrctl status 2>&1 || true)
+    if grep -qi 'PROTOCOL=tcps' <<<"${lsnr}"; then fail "tcps off: listener still on TCPS after disable"; else pass "tcps off: listener without TCPS after disable"; fi
+    if [[ ! -e "${RUN_DIR}/data/dbconfig/${SID}/.tls-wallet" ]]; then pass "tcps off: server wallet removed"; else fail "tcps off: server wallet still there"; fi
+    if [[ "$(sql rt-tcps-off 'SELECT 1 FROM dual' | tr -d '[:space:]')" == "1" ]]; then pass "tcps off: database still open"; else fail "tcps off: database not reachable"; fi
+    stop_check rt-tcps-off tcps-off
+}
+
+# ------------------------------------------------------------------------------
 # main
 # ------------------------------------------------------------------------------
 main() {
@@ -273,6 +378,7 @@ main() {
         case "$1" in
             -i | --image) IMAGE="${2:-}"; shift 2 ;;
             -f | --from) FROM_IMAGE="${2:-}"; shift 2 ;;
+            -t | --tcps) TCPS="TRUE"; shift ;;
             -w | --work) WORK="${2:-}"; shift 2 ;;
             -m | --memory) MEMORY="${2:-}"; shift 2 ;;
             -d | --dry-run) DRY_RUN="TRUE"; shift ;;
@@ -282,6 +388,10 @@ main() {
         esac
     done
     [[ -n "${IMAGE}" ]] || { echo "ERROR: --image missing" >&2; usage >&2; exit 1; }
+    if [[ -n "${FROM_IMAGE}" && "${TCPS}" == "TRUE" ]]; then
+        echo "ERROR: --from and --tcps are separate tests" >&2
+        exit 1
+    fi
     docker image inspect "${IMAGE}" >/dev/null 2>&1 || { echo "ERROR: image ${IMAGE} not found" >&2; exit 1; }
     if [[ -n "${FROM_IMAGE}" ]]; then
         docker image inspect "${FROM_IMAGE}" >/dev/null 2>&1 || { echo "ERROR: image ${FROM_IMAGE} not found" >&2; exit 1; }
@@ -296,6 +406,9 @@ main() {
     prepare
     if [[ -n "${FROM_IMAGE}" ]]; then
         if test_create "${FROM_IMAGE}" rt-upgrade-old; then test_upgrade || true; fi
+    elif [[ "${TCPS}" == "TRUE" ]]; then
+        EXTRA_ENV=(-e ENABLE_TCPS=true)
+        if test_create "${IMAGE}" rt-tcps; then test_tcps || true; fi
     else
         if test_create "${IMAGE}" rt-create; then
             test_restart || true

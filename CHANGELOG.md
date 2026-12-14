@@ -5,6 +5,32 @@ All notable changes to this project are documented here. Format:
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+### Added
+
+- `ENABLE_TCPS=true` (default `false`): `configTcps.sh` in `/opt/oracle` with the interface of the Oracle image
+  script (arguments `[PORT] [HOSTNAME] [WALLET_PWD]` and `disable`, `TCPS_PORT` default 2484,
+  `TCPS_CERTS_LOCATION` with `cert.crt` + `client.key`; server wallet `oradata/dbconfig/<SID>/.tls-wallet`, client
+  wallet `oradata/clientWallet/<SID>`). `runOracle.sh` calls it on every start after create/start, before
+  `DATABASE IS READY TO USE!`. Unlike Oracle the wallet and certificate are kept (finding from the seclab TCPS
+  work: Oracle rebuilds both on every start and clients lose the trust); a new one only with `--force`, after the
+  self-signed certificate expired, or when the mounted certificate files changed. `oradba_tcps.info` in the wallet
+  records source and SHA256 fingerprint. `ENABLE_TCPS=false` with an existing endpoint logs that it stays.
+  `TCPS_PORT` 1521 or not a number stops the container. `EXPOSE 2484`, label `port.tcps`
+- `make test-tcps` (`test_runtime.sh --tcps`): create with `ENABLE_TCPS=true`, `tnsping` and SYSTEM login over TCPS
+  (`NETWORK_PROTOCOL=tcps`), restart -> same fingerprint and the client wallet copied before the restart still
+  connects, start with `ENABLE_TCPS=false` -> endpoint stays, `configTcps.sh disable` -> listener without TCPS.
+  `check_image.sh`: `configTcps.sh` present, `orapki` present, unknown `ENABLE_TCPS` and `TCPS_PORT=1521` are errors
+
+### Changed
+
+- `test_runtime.sh`: the cleanup removes only the containers of its own mode, so `make test`, `make test-tcps` and
+  `make test-upgrade` can run at the same time
+- `make secrets`: `.gitleaks.toml` (default rules) excludes `.work/` - `make test-tcps` leaves test wallets
+  (`ewallet.p12`) there and the working-tree scan failed on them; the run prints that `.work/` is excluded. A
+  PKCS12 file outside `.work/` is still found (checked 2026-12-14)
+
 ## [0.1.0] - 2026-12-13
 
 ### Security
