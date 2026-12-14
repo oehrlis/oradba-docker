@@ -1,0 +1,14 @@
+# ------------------------------------------------------------------------------
+# oradba-docker - gitleaks configuration: the default rules plus one path
+# allowlist. .work/ holds local test runs (database files, TCPS test wallets
+# from make test-tcps); it is gitignored and never committed. make secrets
+# prints that it is excluded.
+# ------------------------------------------------------------------------------
+title = "oradba-docker"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "local test runs in .work/ (gitignored)"
+paths = ['''^\.work/''']

@@ -78,10 +78,24 @@ Additions:
 | `DB_TEMPLATE` | `auto` / `dbt` / `seed` / `clone` - `auto` is `clone` when an RMAN backup of `oradba_dbclone.sh` (with `oradba_clone.info`) is mounted below `/opt/oracle/templates`, else `dbt` | `auto` |
 | `DB_COMPONENTS` | `minimal` / `security` (+ Label Security, Database Vault installed, not enabled) / `full` | build argument, `security` |
 | `HOOK_ERROR` | `stop` / `continue` | `stop` |
+| `ENABLE_TCPS` | `true` / `false` - TCPS endpoint on every start (`configTcps.sh`), wallet and certificate kept | `false` |
+| `TCPS_PORT` | TCPS port inside the container (not 1521) | `2484` |
+| `TCPS_HOSTNAME` | certificate CN and `HOST` in the client `tnsnames.ora` | `localhost` |
+| `TCPS_CERTS_LOCATION` | directory with `cert.crt` (server certificate, then chain) and `client.key` instead of a self-signed certificate | - |
 <!-- markdownlint-restore -->
 
-An unknown value of any switch stops the container with an error - never a silent default. `ENABLE_TCPS` is not
-implemented yet (warning in the log).
+An unknown value of any switch stops the container with an error - never a silent default.
+
+**TCPS** (`ENABLE_TCPS=true`) works like the Oracle images - server wallet in `oradata/dbconfig/<SID>/.tls-wallet`,
+client wallet with `tnsnames.ora` and `sqlnet.ora` in `oradata/clientWallet/<SID>`, `configTcps.sh` with the
+Oracle arguments (`[PORT] [HOSTNAME] [WALLET_PWD]`, `disable`) - with one difference: the wallet and the
+certificate are **kept** across starts, clients keep trusting the same certificate. Oracle's script builds both
+again on every call. A new wallet comes only with `configTcps.sh --force`, when the self-signed certificate has
+expired (warning 30 days before), or when the files in `TCPS_CERTS_LOCATION` changed (rotation). Each start logs
+the certificate subject and SHA256 fingerprint. `ENABLE_TCPS=false` on a database with TCPS removes nothing (a log
+line says so); `docker exec <container> /opt/oracle/configTcps.sh disable` removes it. The client `sqlnet.ora`
+points to `./` like Oracle's: use it from the wallet directory, or set `WALLET_LOCATION` on the client. Publish
+the port with `-p 127.0.0.1:2484:2484`.
 
 **Image change only upwards.** A new image with a higher RU on existing data runs `datapatch` on start. The way
 back does not work: a database on a higher RU uses a newer time zone file, and the lower home fails with

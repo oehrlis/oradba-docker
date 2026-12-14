@@ -5,8 +5,8 @@
 # Name.......: runOracle.sh
 # Author.....: Stefan Oehrli (oes) stefan.oehrli@oradba.ch
 # Editor.....: Stefan Oehrli
-# Date.......: 2026-12-11
-# Version....: 0.1.0
+# Date.......: 2026-12-14
+# Version....: 0.2.0
 # Purpose....: Container entrypoint (PID 1) with the interface of the Oracle
 #              Database images: empty oradata -> create the database and run
 #              setup/ hooks, existing oradata -> start it (plus datapatch after
@@ -23,6 +23,7 @@
 # ------------------------------------------------------------------------------
 # CHANGE LOG:
 # 2026-12-11  oes  Initial release                                    0.1.0
+# 2026-12-14  oes  ENABLE_TCPS via configTcps.sh, wallet kept         0.2.0
 # ------------------------------------------------------------------------------
 set -euo pipefail
 SCRIPT_NAME=$(basename "$0")
@@ -72,6 +73,8 @@ Environment (oradba-docker):
                   backup with oradba_clone.info is below ${TEMPLATE_DIR}, else dbt)
   DB_COMPONENTS   minimal|security|full   components of a dbt create (image default)
   HOOK_ERROR      stop|continue   first failing hook stops the container (stop)
+  ENABLE_TCPS     true|false   TCPS endpoint on TCPS_PORT (2484) on every start,
+                  wallet and certificate kept in oradata (configTcps.sh)
 EOF
 }
 
@@ -214,8 +217,11 @@ preflight() {
         stop | continue) HOOK_ERROR="${HOOK_ERROR,,}" ;;
         *) rt_error "HOOK_ERROR='${HOOK_ERROR}' unknown (stop|continue)"; exit 1 ;;
     esac
-    if [[ -n "${ENABLE_TCPS:-}" ]] && [[ "$(rt_bool ENABLE_TCPS "${ENABLE_TCPS}")" == "true" ]]; then
-        rt_log "WARNING: ENABLE_TCPS=true is not implemented in this image yet - TCPS is not configured"
+    ENABLE_TCPS=$(rt_bool ENABLE_TCPS "${ENABLE_TCPS:-false}") || exit 1
+    export ENABLE_TCPS
+    if [[ -n "${TCPS_PORT:-}" ]] && { [[ ! "${TCPS_PORT}" =~ ^[0-9]+$ ]] || [[ "${TCPS_PORT}" == "1521" ]]; }; then
+        rt_error "TCPS_PORT='${TCPS_PORT}' is not a usable port (number, not 1521)"
+        exit 1
     fi
     # dbca and the lifecycle scripts must not get a umask that hides files
     umask 022
@@ -454,6 +460,24 @@ start_database() {
 }
 
 # ------------------------------------------------------------------------------
+# Function: config_tcps
+# Purpose.: ENABLE_TCPS=true: configTcps.sh on every start like the Oracle
+#           images, but the wallet and certificate are kept. ENABLE_TCPS=false
+#           with an endpoint from an earlier start: say so, remove nothing
+# ------------------------------------------------------------------------------
+config_tcps() {
+    local listener="${ORACLE_BASE}/oradata/dbconfig/${ORACLE_SID}/listener.ora" rc=0
+    if [[ "${ENABLE_TCPS}" == "true" ]]; then
+        run_child "${SCRIPT_DIR}/${CONFIG_TCPS_FILE:-configTcps.sh}" || rc=$?
+        if [[ "${rc}" -ne 0 ]]; then
+            fail_and_exit "configTcps.sh failed with exit code ${rc} (ENABLE_TCPS=true)"
+        fi
+    elif [[ -f "${listener}" ]] && grep -q 'PROTOCOL = TCPS' "${listener}"; then
+        rt_log "TCPS endpoint from an earlier start stays configured (ENABLE_TCPS=false removes nothing; remove it with: configTcps.sh disable)"
+    fi
+}
+
+# ------------------------------------------------------------------------------
 # Function: run_hooks
 # Purpose.: Run the hooks of a directory (runUserScripts.sh); a failure stops
 #           the container when HOOK_ERROR=stop
@@ -498,9 +522,10 @@ main() {
         create_database
     fi
     if [[ "${DRY_RUN}" == "TRUE" ]]; then
-        rt_log "dry run - nothing changed"
+        rt_log "dry run - ENABLE_TCPS=${ENABLE_TCPS}, nothing changed"
         exit 0
     fi
+    config_tcps
 
     # create/start done: swap the locks, the healthcheck may probe from now on
     rt_lock_acquire "$(rt_lock_file "${ORACLE_SID}" exist_lck)" EXIST_LOCK_PID ||
