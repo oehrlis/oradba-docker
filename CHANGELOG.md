@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format:
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
 ### Security
 
 - Public repo: `tasks/`, `.claude/aitk.toml`, `CLAUDE.local.md`, `prompts/` and `.mcp.json` gitignored, `tasks/`
