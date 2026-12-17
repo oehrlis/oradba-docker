@@ -31,6 +31,7 @@ Layer S2 (images) of the lab architecture; consumers are the labs in `oradba-lab
 make check-software                 # base release zip in software/ (name, size, SHA256)
 make build RU=19.33 EDITION=EE      # image oradba/database:19.33-ee (MOS login from 1Password)
 make test                           # checks inside the image + size
+make au-tools-build au-tools-test   # AutoUpgrade tools image (public jar, no MOS, no Oracle home)
 make lint | secrets | check | tag
 ```
 

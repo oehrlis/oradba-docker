@@ -5,6 +5,23 @@ All notable changes to this project are documented here. Format:
 
 ## [Unreleased]
 
+### Added
+
+- AutoUpgrade tools image (`autoupgrade/Dockerfile`, odb_autoupgrade issue #21): Oracle Linux 9 slim (digest
+  pinned), `java-21-openjdk-headless`, the public `autoupgrade.jar` 26.7.3.261211 pinned by sha256, user `oracle`
+  (54321), `envsubst`, no package manager left. Entry point `java -jar autoupgrade.jar`, default `-version`.
+  Image name `ghcr.io/oehrlis/oradba-au-tools:<AutoUpgrade version>`, built locally only. A local jar replaces the
+  download through the named build context `aujar` (same sha256 and version check)
+- `make au-tools-build`, `make au-tools-test` (`autoupgrade/test/test_au_tools.sh`: jar version = label, uid,
+  Java <= 21, no `useradd`/`dnf`, a valid download config reaches the MOS keystore stage offline, a broken one -
+  CSPU on Linux 19c - stops in the config check; configs go in over stdin, runs with `--network none`) and
+  `make au-tools-pin` (public jar against the pin, changes nothing)
+- `.github/workflows/au-tools-publish.yml`: build, test and push to ghcr.io, manual start only, push off by default
+
+### Changed
+
+- `make lint`, `make lint-ci` and the lint workflow cover `autoupgrade/Dockerfile` and `autoupgrade/test/*.sh`
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

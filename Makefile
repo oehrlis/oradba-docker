@@ -27,7 +27,18 @@ OL_IMAGE ?= $(if $(filter 19,$(RELEASE)),$(OL8_IMAGE),oraclelinux:9)
 FROM_RU  ?=
 WORK     ?= .work
 
-SHELL_FILES := $(wildcard bin/*.sh database/build/*.sh database/runtime/*.sh database/test/*.sh)
+# AutoUpgrade tools image (autoupgrade/Dockerfile): version and sha256 of the jar are
+# pinned once, as ARG defaults in the Dockerfile - read from there, not repeated here
+AU_TOOLS_IMAGE ?= ghcr.io/oehrlis/oradba-au-tools
+AU_VERSION     := $(shell sed -n -e 's/^ARG AU_VERSION=//p' autoupgrade/Dockerfile)
+AU_SHA256      := $(shell sed -n -e 's/^ARG AU_SHA256=//p' autoupgrade/Dockerfile)
+AU_PLATFORM    ?= linux/amd64
+# optional: directory with an autoupgrade.jar to use instead of the download
+AU_JAR_DIR     ?=
+AU_JAR_URL     := https://download.oracle.com/otn-pub/otn_software/autoupgrade.jar
+
+SHELL_FILES := $(wildcard bin/*.sh database/build/*.sh database/runtime/*.sh database/test/*.sh autoupgrade/test/*.sh)
+DOCKERFILES := database/Dockerfile autoupgrade/Dockerfile
 
 .PHONY: help
 help: ## Show this help
@@ -69,6 +80,29 @@ test-upgrade: ## Image change FROM_RU -> RU on the same data, datapatch on start
 	@[ -n "$(FROM_RU)" ] || { echo "ERROR: FROM_RU missing (e.g. make test-upgrade FROM_RU=19.32)" >&2; exit 1; }
 	@database/test/test_runtime.sh --image $(IMAGE):$(TAG) --from $(IMAGE):$(FROM_RU)-$(shell echo $(EDITION) | tr '[:upper:]' '[:lower:]') --work $(WORK)
 
+.PHONY: au-tools-build au-tools-test au-tools-pin
+au-tools-build: ## Build the AutoUpgrade tools image AU_TOOLS_IMAGE:AU_VERSION (no MOS, AU_PLATFORM linux/amd64)
+	@[ -n "$(AU_VERSION)" ] && [ -n "$(AU_SHA256)" ] || { echo "ERROR: AU_VERSION/AU_SHA256 not found in autoupgrade/Dockerfile" >&2; exit 1; }
+	@[ -z "$(AU_JAR_DIR)" ] || [ -f "$(AU_JAR_DIR)/autoupgrade.jar" ] || { echo "ERROR: $(AU_JAR_DIR)/autoupgrade.jar not found" >&2; exit 1; }
+	@echo "build $(AU_TOOLS_IMAGE):$(AU_VERSION) - $(AU_PLATFORM), jar $(if $(AU_JAR_DIR),from $(AU_JAR_DIR),from $(AU_JAR_URL))"
+	@docker buildx build --load --platform "$(AU_PLATFORM)" \
+		$(if $(AU_JAR_DIR),--build-context aujar=$(AU_JAR_DIR)) \
+		--build-arg IMAGE_VERSION=$(VERSION) \
+		-t $(AU_TOOLS_IMAGE):$(AU_VERSION) autoupgrade
+
+au-tools-test: ## Check the tools image: -version = label, uid, Java <= 21, valid and broken config (offline)
+	@autoupgrade/test/test_au_tools.sh --image $(AU_TOOLS_IMAGE):$(AU_VERSION) --platform $(AU_PLATFORM)
+
+au-tools-pin: ## Show version and sha256 of the jar behind the public URL against the pin (changes nothing)
+	@d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
+	curl -sSfL -o "$$d/autoupgrade.jar" "$(AU_JAR_URL)" || { echo "ERROR: download failed: $(AU_JAR_URL)" >&2; exit 1; }; \
+	v=$$(unzip -p "$$d/autoupgrade.jar" META-INF/MANIFEST.MF | tr -d '\r' | sed -n -e 's/^Implementation-Version: //p'); \
+	s=$$(shasum -a 256 "$$d/autoupgrade.jar" | cut -d ' ' -f 1); \
+	echo "public jar: AU_VERSION=$$v AU_SHA256=$$s"; \
+	echo "pinned:     AU_VERSION=$(AU_VERSION) AU_SHA256=$(AU_SHA256)"; \
+	if [ "$$s" = "$(AU_SHA256)" ]; then echo "pin is current"; \
+	else echo "NEW JAR: set ARG AU_VERSION and ARG AU_SHA256 at the top of autoupgrade/Dockerfile, then make au-tools-build au-tools-test"; fi
+
 .PHONY: lint lint-shell lint-docker lint-markdown
 lint: lint-shell lint-docker lint-markdown ## Run all linters
 
@@ -77,8 +111,8 @@ lint-shell: ## shellcheck all shell scripts
 	@echo "shellcheck: $(words $(SHELL_FILES)) files clean"
 
 lint-docker: ## hadolint the Dockerfiles
-	@hadolint database/Dockerfile
-	@echo "hadolint: clean"
+	@hadolint $(DOCKERFILES)
+	@echo "hadolint: $(words $(DOCKERFILES)) files clean"
 
 lint-markdown: ## markdownlint all Markdown files
 	@markdownlint '**/*.md'
@@ -94,7 +128,7 @@ MARKDOWNLINT_CLI   ?= markdownlint-cli@0.50.1
 lint-ci: ## Lint with exactly the CI tool versions (pinned containers / npx)
 	@docker run --rm -v "$(CURDIR):/mnt" -w /mnt $(SHELLCHECK_IMAGE) --shell=bash $(SHELL_FILES)
 	@echo "shellcheck ($(SHELLCHECK_IMAGE)): clean"
-	@docker run --rm -i $(HADOLINT_IMAGE) < database/Dockerfile
+	@for f in $(DOCKERFILES); do docker run --rm -i $(HADOLINT_IMAGE) < "$$f" || exit 1; done
 	@echo "hadolint ($(HADOLINT_IMAGE)): clean"
 	@npx --yes $(MARKDOWNLINT_CLI) '**/*.md'
 	@echo "markdownlint ($(MARKDOWNLINT_CLI)): clean"

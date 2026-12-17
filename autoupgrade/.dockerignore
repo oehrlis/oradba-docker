@@ -1,0 +1,3 @@
+# Build context of the tools image: the Dockerfile needs no file from it
+# (the jar comes from the pinned URL or the named context "aujar").
+*

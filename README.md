@@ -116,6 +116,35 @@ and is refused.
 
 Profiles: `database/config/<release>/<ru>.<arch>.profile` (odb_autoupgrade profile format).
 
+## AutoUpgrade tools image
+
+A second, small image for Oracle AutoUpgrade **without an Oracle home**: Oracle Linux 9 slim, a headless JRE 21 and
+the public `autoupgrade.jar` (no MOS login). It serves `-version`, `-help` and the offline validation of
+AutoUpgrade configs, e.g. for [odb_autoupgrade](https://github.com/oehrlis/odb_autoupgrade) `make validate-cfg`.
+It does not patch or upgrade databases.
+
+```bash
+make au-tools-build        # ghcr.io/oehrlis/oradba-au-tools:<AutoUpgrade version>, linux/amd64
+make au-tools-test         # -version = label, uid 54321, Java <= 21, valid and broken config (offline)
+make au-tools-pin          # version and sha256 of the jar behind the public URL against the pin
+docker run --rm ghcr.io/oehrlis/oradba-au-tools:26.7.3.261211              # -version
+docker run --rm -i --network none --entrypoint bash ghcr.io/oehrlis/oradba-au-tools:26.7.3.261211 \
+    -c 'mkdir -p /tmp/au/logs /tmp/au/keystore /tmp/au/patches && cat >/tmp/au/x.cfg &&
+        java -jar "$AU_JAR" -patch -config /tmp/au/x.cfg -mode download -noconsole' < my_download.cfg
+```
+
+<!-- markdownlint-disable MD013 MD060 -->
+| Item | Behaviour |
+| --- | --- |
+| Jar | pinned by version and sha256 (`ARG AU_VERSION` / `AU_SHA256` at the top of `autoupgrade/Dockerfile`); the version is also the image tag and the label `com.oradba.autoupgrade.version`. Oracle replaces the file behind the public URL with every release: the build then fails on the checksum, `make au-tools-pin` prints the new values |
+| Older jar | `make au-tools-build AU_JAR_DIR=<dir with autoupgrade.jar>` uses a local file (named build context `aujar`); the sha256 and version checks still apply |
+| Java | `java-21-openjdk-headless` (build argument `JAVA_PACKAGE`). AutoUpgrade refuses Java above 21; the documentation names 8 to 11, 17 and 21 pass the checks |
+| Platform | `linux/amd64` by default (`AU_PLATFORM`), emulated on Apple Silicon; the jar itself is platform independent |
+| Validation result | AutoUpgrade ends a validation run without MOS credentials with exit code 1 in both cases. Valid: the run reaches the download stage (`Operation requires MOS credentials to be loaded into keystore`). Invalid: it stops while processing the config with its message (e.g. `CSPU patches are not available for Linux ...`) and never reaches the keystore line |
+| Content | jar in `/opt/autoupgrade` (`AU_JAR`), `envsubst` for rendering templates, user `oracle` (54321), no package manager, no Oracle software besides the jar; about 550 MB, 205 MB of it the JRE |
+| Registry | the name fits `ghcr.io`; `.github/workflows/au-tools-publish.yml` builds, tests and pushes, started by hand only (`workflow_dispatch`). Consumers pin the digest |
+<!-- markdownlint-restore -->
+
 ## License
 
 Build code: Apache License 2.0 ([LICENSE](LICENSE)). The Oracle software in a built image is subject to the Oracle
