@@ -26,6 +26,8 @@ OL_IMAGE ?= $(if $(filter 19,$(RELEASE)),$(OL8_IMAGE),oraclelinux:9)
 # image change test: the older image the data is created with (make test-upgrade)
 FROM_RU  ?=
 WORK     ?= .work
+# directory with the base release zip (a worktree points it to the main checkout)
+SOFTWARE ?= ./software
 
 # AutoUpgrade tools image (autoupgrade/Dockerfile): version and sha256 of the jar are
 # pinned once, as ARG defaults in the Dockerfile - read from there, not repeated here
@@ -37,8 +39,10 @@ AU_PLATFORM    ?= linux/amd64
 AU_JAR_DIR     ?=
 AU_JAR_URL     := https://download.oracle.com/otn-pub/otn_software/autoupgrade.jar
 
-SHELL_FILES := $(wildcard bin/*.sh database/build/*.sh database/runtime/*.sh database/test/*.sh autoupgrade/test/*.sh)
-DOCKERFILES := database/Dockerfile autoupgrade/Dockerfile
+SHELL_FILES := $(wildcard bin/*.sh database/build/*.sh database/runtime/*.sh database/test/*.sh database/verify/*.sh autoupgrade/test/*.sh)
+DOCKERFILES := database/Dockerfile database/verify/Dockerfile autoupgrade/Dockerfile
+# AutoUpgrade lab verification (odb_autoupgrade #20): pin opts cgi ks (arm64/amd64), gise (amd64)
+VERIFY_ITEMS ?= pin,opts,cgi,ks
 
 .PHONY: help
 help: ## Show this help
@@ -47,7 +51,7 @@ help: ## Show this help
 
 .PHONY: check-software
 check-software: ## Verify the base release zip in software/ (name, size, SHA256)
-	@bin/check_software.sh --release $(RELEASE) --arch $(ARCH)
+	@bin/check_software.sh --release $(RELEASE) --arch $(ARCH) --software $(SOFTWARE)
 
 .PHONY: build
 build: check-software ## Build IMAGE:TAG (RELEASE, RU, EDITION, ARCH); MOS login from 1Password
@@ -56,11 +60,29 @@ build: check-software ## Build IMAGE:TAG (RELEASE, RU, EDITION, ARCH); MOS login
 	op read "$(MOS_ITEM)/password" --out-file "$$d/mos_pass" >/dev/null || { echo "ERROR: op read failed" >&2; exit 1; }; \
 	echo "build $(IMAGE):$(TAG) - $(RELEASE) RU $(RU) $(EDITION) linux/$(ARCH) on $(OL_IMAGE)"; \
 	docker buildx build --load --platform "linux/$(ARCH)" -f database/Dockerfile \
-		--build-context software=./software \
+		--build-context software=$(SOFTWARE) \
 		--secret id=mos_user,src="$$d/mos_user" --secret id=mos_pass,src="$$d/mos_pass" \
 		--build-arg OL_IMAGE=$(OL_IMAGE) --build-arg ORACLE_RELEASE=$(RELEASE) \
 		--build-arg ORACLE_RU=$(RU) --build-arg ORACLE_EDITION=$(EDITION) --build-arg IMAGE_VERSION=$(VERSION) \
 		-t $(IMAGE):$(TAG) .
+
+.PHONY: verify-au
+verify-au: ## AutoUpgrade lab checks in the builder (VERIFY_ITEMS, ARCH); evidence -> WORK/verify-au-ARCH
+	@d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
+	op read "$(MOS_ITEM)/username" --out-file "$$d/mos_user" >/dev/null || { echo "ERROR: op read failed - unlock 1Password or run: eval \$$(op signin)" >&2; exit 1; }; \
+	op read "$(MOS_ITEM)/password" --out-file "$$d/mos_pass" >/dev/null || { echo "ERROR: op read failed" >&2; exit 1; }; \
+	out="$(WORK)/verify-au-$(ARCH)-$$(date +%Y%m%d-%H%M%S)"; \
+	echo "verify-au items $(VERIFY_ITEMS) linux/$(ARCH) -> $$out"; \
+	docker buildx build --platform "linux/$(ARCH)" -f database/verify/Dockerfile --target evidence \
+		--build-context software=$(SOFTWARE) \
+		--secret id=mos_user,src="$$d/mos_user" --secret id=mos_pass,src="$$d/mos_pass" \
+		--build-arg OL_IMAGE=$(OL8_IMAGE) --build-arg VERIFY_ITEMS=$(VERIFY_ITEMS) \
+		--build-arg VERIFY_RUN_ID="$$(date +%s)" \
+		--output type=local,dest="$$out" . \
+	&& { [ -s "$$out/SUMMARY.txt" ] || { echo "ERROR: no SUMMARY.txt in $$out" >&2; exit 1; }; \
+		u=$$(tr -d '\r\n' < "$$d/mos_user"); [ -n "$$u" ] || { echo "ERROR: empty MOS user" >&2; exit 1; }; \
+		if grep -rqF -- "$$u" "$$out"; then rm -rf "$$out"; echo "ERROR: MOS user found in the evidence - removed $$out" >&2; exit 1; fi; \
+		echo "evidence checked: MOS user not present"; cat "$$out/SUMMARY.txt"; }
 
 .PHONY: test test-image test-runtime test-upgrade test-tcps
 test: test-image test-runtime ## Image checks + runtime lifecycle (create, restart, stop, hook error; ~25 min)

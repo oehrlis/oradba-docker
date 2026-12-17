@@ -116,6 +116,18 @@ and is refused.
 
 Profiles: `database/config/<release>/<ru>.<arch>.profile` (odb_autoupgrade profile format).
 
+## AutoUpgrade lab checks
+
+`make verify-au` runs AutoUpgrade behaviours that [odb_autoupgrade](https://github.com/oehrlis/odb_autoupgrade)
+documents as not yet verified in the builder environment of this image (same OS stage, packages and mounts, MOS
+login from 1Password) and exports only the evidence to `.work/verify-au-<arch>-<time>/` (`SUMMARY.txt` plus logs
+per item). No image is loaded.
+
+```bash
+make verify-au VERIFY_ITEMS=pin,opts,cgi,ks              # arm64: patch pin, source_home options, create_gold_image, key pair
+make verify-au ARCH=amd64 VERIFY_ITEMS=gise,gimrp        # LINUX.X64 gold images: SE2, MRP by patch number (emulated)
+```
+
 ## AutoUpgrade tools image
 
 A second, small image for Oracle AutoUpgrade **without an Oracle home**: Oracle Linux 9 slim, a headless JRE 21 and

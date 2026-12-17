@@ -17,6 +17,14 @@ All notable changes to this project are documented here. Format:
   CSPU on Linux 19c - stops in the config check; configs go in over stdin, runs with `--network none`) and
   `make au-tools-pin` (public jar against the pin, changes nothing)
 - `.github/workflows/au-tools-publish.yml`: build, test and push to ghcr.io, manual start only, push off by default
+- `make verify-au` (`database/verify/`, odb_autoupgrade issue #20): AutoUpgrade lab checks in the builder
+  environment of the image (same OS stage, builder packages, secret/tmpfs/cache mounts) - patch pin from
+  `patches_info.json` (19c, 26ai), binary options from `source_home`, `create_gold_image` value form, key pair check
+  with `mkstore`/`orapki`, SE2 from an Oracle gold image, gold image plus MRP by patch number (the last two
+  `ARCH=amd64`). Only the evidence leaves the build (`--output` to `.work/verify-au-<arch>-<time>`); the MOS user
+  is replaced in every file and `make` checks the exported tree for it again. A failed item never stops the run
+- `SOFTWARE` (default `./software`): directory of the base release zip for `build`, `check-software` and
+  `verify-au` - a worktree points it to the main checkout
 
 ### Changed
 
