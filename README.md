@@ -121,7 +121,8 @@ Profiles: `database/config/<release>/<ru>.<arch>.profile` (odb_autoupgrade profi
 `make verify-au` runs AutoUpgrade behaviours that [odb_autoupgrade](https://github.com/oehrlis/odb_autoupgrade)
 documents as not yet verified in the builder environment of this image (same OS stage, packages and mounts, MOS
 login from 1Password) and exports only the evidence to `.work/verify-au-<arch>-<time>/` (`SUMMARY.txt` plus logs
-per item). No image is loaded.
+per item). No image is loaded. The target is optional: `make build`, `test`, `check` and `tag` never call it. Run
+it when the pinned AutoUpgrade or engine release changes and odb_autoupgrade needs new evidence.
 
 ```bash
 make verify-au VERIFY_ITEMS=pin,opts,cgi,ks              # arm64: patch pin, source_home options, create_gold_image, key pair
@@ -153,6 +154,7 @@ docker run --rm -i --network none --entrypoint bash ghcr.io/oehrlis/oradba-au-to
 | Java | `java-21-openjdk-headless` (build argument `JAVA_PACKAGE`). AutoUpgrade refuses Java above 21; the documentation names 8 to 11, 17 and 21 pass the checks |
 | Platform | `linux/amd64` by default (`AU_PLATFORM`), emulated on Apple Silicon; the jar itself is platform independent |
 | Validation result | AutoUpgrade ends a validation run without MOS credentials with exit code 1 in both cases. Valid: the run reaches the download stage (`Operation requires MOS credentials to be loaded into keystore`). Invalid: it stops while processing the config with its message (e.g. `CSPU patches are not available for Linux ...`) and never reaches the keystore line |
+| License | `autoupgrade.jar` is distributed under the Oracle Free Use Terms and Conditions. The image carries the license and the third-party notices from the jar as plain files next to it: `/opt/autoupgrade/LICENSE.txt` and `THIRD_PARTY_LICENSES.txt` (`make au-tools-test` checks them) |
 | Content | jar in `/opt/autoupgrade` (`AU_JAR`), `envsubst` for rendering templates, user `oracle` (54321), no package manager, no Oracle software besides the jar; about 550 MB, 205 MB of it the JRE |
 | Registry | the name fits `ghcr.io`; `.github/workflows/au-tools-publish.yml` builds, tests and pushes, started by hand only (`workflow_dispatch`). Consumers pin the digest |
 <!-- markdownlint-restore -->
@@ -160,4 +162,5 @@ docker run --rm -i --network none --entrypoint bash ghcr.io/oehrlis/oradba-au-to
 ## License
 
 Build code: Apache License 2.0 ([LICENSE](LICENSE)). The Oracle software in a built image is subject to the Oracle
-license terms; built images are not published.
+license terms; built database images are not published. The AutoUpgrade tools image contains only the public
+`autoupgrade.jar` and its Oracle license files (see above).

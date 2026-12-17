@@ -37,7 +37,22 @@ ARG AU_SHA256
 ADD --checksum=sha256:${AU_SHA256} https://download.oracle.com/otn-pub/otn_software/autoupgrade.jar /autoupgrade.jar
 
 # ------------------------------------------------------------------------------
-# Stage final: OS, JRE, jar, non-root user
+# Stage aulicense: the Oracle license and third-party notices shipped inside the
+# jar, extracted as plain files so they sit visibly next to the jar in the image
+# (Oracle Free Use Terms: redistribution includes a copy of the license).
+# unzip stays in this stage.
+# ------------------------------------------------------------------------------
+FROM ${OL_IMAGE} AS aulicense
+# hadolint ignore=DL3041
+RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 unzip && microdnf clean all
+COPY --from=aujar /autoupgrade.jar /tmp/autoupgrade.jar
+RUN mkdir -p /license \
+    && unzip -p /tmp/autoupgrade.jar resources/Oracle/LICENSE.txt > /license/LICENSE.txt \
+    && unzip -p /tmp/autoupgrade.jar resources/Oracle/THIRD_PARTY_LICENSES.txt > /license/THIRD_PARTY_LICENSES.txt \
+    && test -s /license/LICENSE.txt && test -s /license/THIRD_PARTY_LICENSES.txt
+
+# ------------------------------------------------------------------------------
+# Stage final: OS, JRE, jar, license files, non-root user
 # ------------------------------------------------------------------------------
 FROM ${OL_IMAGE} AS final
 ARG AU_VERSION
@@ -59,6 +74,7 @@ RUN microdnf -y install --nodocs --setopt=install_weak_deps=0 "${JAVA_PACKAGE}" 
     && rm -rf /var/cache/yum /var/cache/dnf /var/lib/dnf/history* /var/log/dnf* /tmp/*
 # the directory exists already: COPY --chmod would also set 0644 on a directory it creates
 COPY --from=aujar --chmod=0644 /autoupgrade.jar /opt/autoupgrade/autoupgrade.jar
+COPY --from=aulicense --chmod=0644 /license/LICENSE.txt /license/THIRD_PARTY_LICENSES.txt /opt/autoupgrade/
 # Same checks for the downloaded and for a local jar: sha256 and the version AutoUpgrade reports
 RUN echo "${AU_SHA256}  /opt/autoupgrade/autoupgrade.jar" | sha256sum -c - \
     && v=$(java -jar /opt/autoupgrade/autoupgrade.jar -version | awk '$1 == "build.version" {print $2}') \
@@ -69,7 +85,7 @@ LABEL org.opencontainers.image.title="oradba AutoUpgrade tools ${AU_VERSION}" \
       org.opencontainers.image.description="Oracle Linux 9 slim, headless JRE and the public autoupgrade.jar - config validation without an Oracle home" \
       org.opencontainers.image.version="${AU_VERSION}" \
       org.opencontainers.image.source="https://github.com/oehrlis/oradba-docker" \
-      org.opencontainers.image.licenses="Apache-2.0 (build code); autoupgrade.jar under Oracle license terms" \
+      org.opencontainers.image.licenses="Apache-2.0 (build code); autoupgrade.jar under Oracle license terms, see /opt/autoupgrade/LICENSE.txt" \
       com.oradba.image.version="${IMAGE_VERSION}" \
       com.oradba.autoupgrade.version="${AU_VERSION}" \
       com.oradba.autoupgrade.sha256="${AU_SHA256}" \

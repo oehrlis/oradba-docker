@@ -111,6 +111,19 @@ check_runtime() {
     if grep -qE '/(dnf|yum)$' <<<"${out}"; then fail "dnf/yum present"; else ok "no dnf/yum (slim base)"; fi
 }
 
+check_license() {
+    local out
+    # shellcheck disable=SC2016  # $f expands inside the container shell
+    out=$(run_sh 'for f in LICENSE.txt THIRD_PARTY_LICENSES.txt; do test -s "/opt/autoupgrade/$f" && echo "present $f"; done; head -n 5 /opt/autoupgrade/LICENSE.txt')
+    if grep -qx "present LICENSE.txt" <<<"${out}" && grep -qx "present THIRD_PARTY_LICENSES.txt" <<<"${out}" \
+        && grep -qi "oracle" <<<"${out}"; then
+        ok "Oracle license and third-party notices next to the jar (/opt/autoupgrade)"
+    else
+        fail "license files missing or empty in /opt/autoupgrade:"
+        printf '%s\n' "${out}" >&2
+    fi
+}
+
 check_valid_cfg() {
     local out
     out=$(validate_cfg "${SCRIPT_DIR}/valid_download.cfg")
@@ -142,6 +155,7 @@ main() {
     echo "check ${IMAGE} (${PLATFORM})"
     check_version
     check_runtime
+    check_license
     check_valid_cfg
     check_broken_cfg
     echo "image size: $(docker image inspect "${IMAGE}" --format '{{.Size}}' | awk '{printf "%.0f MB", $1/1e6}')"
