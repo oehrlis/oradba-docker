@@ -5,6 +5,34 @@ All notable changes to this project are documented here. Format:
 
 ## [Unreleased]
 
+### Added
+
+- AutoUpgrade tools image (`autoupgrade/Dockerfile`, odb_autoupgrade issue #21): Oracle Linux 9 slim (digest
+  pinned), `java-21-openjdk-headless`, the public `autoupgrade.jar` 26.7.3.261211 pinned by sha256, user `oracle`
+  (54321), `envsubst`, no package manager left. Entry point `java -jar autoupgrade.jar`, default `-version`.
+  Image name `ghcr.io/oehrlis/oradba-au-tools:<AutoUpgrade version>`, built locally only. A local jar replaces the
+  download through the named build context `aujar` (same sha256 and version check). The Oracle license and the
+  third-party notices from the jar sit as plain files next to it (`/opt/autoupgrade/LICENSE.txt`,
+  `THIRD_PARTY_LICENSES.txt`), extracted in a separate stage so `unzip` stays out of the image
+- `make au-tools-build`, `make au-tools-test` (`autoupgrade/test/test_au_tools.sh`: jar version = label, uid,
+  Java <= 21, no `useradd`/`dnf`, license files present, a valid download config reaches the MOS keystore stage
+  offline, a broken one - CSPU on Linux 19c - stops in the config check; configs go in over stdin, runs with
+  `--network none`) and `make au-tools-pin` (public jar against the pin, changes nothing)
+- `.github/workflows/au-tools-publish.yml`: build, test and push to ghcr.io, manual start only, push off by default
+- `make verify-au` (`database/verify/`, odb_autoupgrade issue #20): AutoUpgrade lab checks in the builder
+  environment of the image (same OS stage, builder packages, secret/tmpfs/cache mounts) - patch pin from
+  `patches_info.json` (19c, 26ai), binary options from `source_home`, `create_gold_image` value form, key pair check
+  with `mkstore`/`orapki`, SE2 from an Oracle gold image, gold image plus MRP by patch number (the last two
+  `ARCH=amd64`). Only the evidence leaves the build (`--output` to `.work/verify-au-<arch>-<time>`); the MOS user
+  is replaced in every file and `make` checks the exported tree for it again. A failed item never stops the run.
+  Optional: no other target calls it
+- `SOFTWARE` (default `./software`): directory of the base release zip for `build`, `check-software` and
+  `verify-au` - a worktree points it to the main checkout
+
+### Changed
+
+- `make lint`, `make lint-ci` and the lint workflow cover `autoupgrade/Dockerfile` and `autoupgrade/test/*.sh`
+
 ## [0.2.0] - 2026-12-14
 
 ### Added
