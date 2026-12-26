@@ -34,7 +34,8 @@ All notable changes to this project are documented here. Format:
 
 ### Changed
 
-- `ORADBA_VERSION` 1.2.0 -> 1.3.1 (both Dockerfile stages): `oradba_dbctl.sh status --check` returns exit 6 for an
+- `ORADBA_VERSION` 1.2.0 -> 1.3.1 (both Dockerfile stages) and `ORADBA_SHA256` pin moved along
+  (`cbf6593e...`, checked against the release's `.sha256` asset): `oradba_dbctl.sh status --check` returns exit 6 for an
   open database that is stuck (archiver STOPPED/FAILED, destination in ERROR, recovery area full, instance not
   ACTIVE; oradba issue 246). The healthcheck already treats every non-zero probe as unhealthy; with exit 6 the
   container stays up (pmon runs, no alert-log tail kill). `checkDBStatus.sh` documents the new code

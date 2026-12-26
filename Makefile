@@ -92,7 +92,7 @@ test-image: ## Check IMAGE:TAG from inside (RU, uniaud_on, root scripts, oradba,
 	@docker run --rm -v "$(CURDIR)/database/build/check_image.sh:/tmp/check_image.sh:ro" $(IMAGE):$(TAG) bash /tmp/check_image.sh $(RU)
 	@echo "image size: $$(docker image inspect $(IMAGE):$(TAG) --format '{{.Size}}' | awk '{printf "%.1f GB", $$1/1e9}')"
 
-test-runtime: ## Lifecycle from outside: empty dir -> create + setup/, restart + startup/, clean stop, hook error
+test-runtime: ## Lifecycle from outside: empty dir -> create + setup/, restart + startup/, clean stop, stuck archiver (probe 6), hook error
 	@database/test/test_runtime.sh --image $(IMAGE):$(TAG) --work $(WORK)
 
 test-tcps: ## TCPS: create with ENABLE_TCPS=true, login over TCPS, restart keeps the certificate, disable (~25 min)

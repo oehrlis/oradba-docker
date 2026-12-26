@@ -62,7 +62,7 @@ RUN --mount=type=secret,id=mos_user,uid=54321,mode=0400 \
 # ------------------------------------------------------------------------------
 FROM base AS oradba
 ARG ORADBA_VERSION=1.3.1
-ARG ORADBA_SHA256=c98ac29665da3fd67fd7606c387ed0b014cc6609c0cce52f210d65a52bae6e76
+ARG ORADBA_SHA256=cbf6593e19e4aea2479e6ce4d34aa7b6ce92b41fb8a47d0c3663ac647905e974
 ADD --checksum=sha256:${ORADBA_SHA256} --chown=54321:54321 \
     https://github.com/oehrlis/oradba/releases/download/v${ORADBA_VERSION}/oradba-${ORADBA_VERSION}.tar.gz /tmp/oradba.tar.gz
 USER 54321:54321

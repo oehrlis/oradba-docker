@@ -11,7 +11,7 @@
 #              create  - empty data directory -> database, setup/ hook, healthy
 #              restart - docker stop (clean shutdown in the alert log), start ->
 #                        startup/ hook again, setup/ not again, healthy
-#                        stuck archiver (ORA-19809): probe 6, not healthy
+#              stuck   - stuck archiver (ORA-19809): probe exit 6, not healthy
 #              hookfail- a failing startup hook stops the container with the
 #                        script name and exit code in the log
 #              upgrade - (--from IMAGE) create with IMAGE, start with the image
