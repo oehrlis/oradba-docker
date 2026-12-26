@@ -7,6 +7,9 @@ All notable changes to this project are documented here. Format:
 
 ### Added
 
+- Runtime test: stuck archiver (`make test-runtime`) - recovery area limit set below usage, forced log switches; the
+  probe must return exit 6 and the healthcheck must not be healthy, after restoring the limit both are 0 again.
+  Needs a built image, not run yet
 - AutoUpgrade tools image (`autoupgrade/Dockerfile`, odb_autoupgrade issue #21): Oracle Linux 9 slim (digest
   pinned), `java-21-openjdk-headless`, the public `autoupgrade.jar` 26.7.3.261211 pinned by sha256, user `oracle`
   (54321), `envsubst`, no package manager left. Entry point `java -jar autoupgrade.jar`, default `-version`.
@@ -31,6 +34,10 @@ All notable changes to this project are documented here. Format:
 
 ### Changed
 
+- `ORADBA_VERSION` 1.2.0 -> 1.3.1 (both Dockerfile stages): `oradba_dbctl.sh status --check` returns exit 6 for an
+  open database that is stuck (archiver STOPPED/FAILED, destination in ERROR, recovery area full, instance not
+  ACTIVE; oradba issue 246). The healthcheck already treats every non-zero probe as unhealthy; with exit 6 the
+  container stays up (pmon runs, no alert-log tail kill). `checkDBStatus.sh` documents the new code
 - `make lint`, `make lint-ci` and the lint workflow cover `autoupgrade/Dockerfile` and `autoupgrade/test/*.sh`
 
 ## [0.2.0] - 2026-12-14

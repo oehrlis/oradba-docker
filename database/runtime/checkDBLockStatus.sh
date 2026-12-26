@@ -12,6 +12,8 @@
 #                                         a session during dbca can fail it)
 #              exist_lck not held    -> 1 (still initializing)
 #              probe ok              -> 0
+#              probe 6 (open but stuck, archiver) -> 1 via the pmon branch,
+#                                       the container stays up, not healthy
 #              .nochk present        -> 1 (maintenance, db_stop/startUp.sh)
 #              pmon running          -> 1
 #              no database processes -> end the alert log tail, the container

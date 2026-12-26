@@ -6,11 +6,12 @@
 # Author.....: Stefan Oehrli (oes) stefan.oehrli@oradba.ch
 # Editor.....: Stefan Oehrli
 # Date.......: 2026-12-14
-# Version....: 0.2.0
+# Version....: 0.3.0
 # Purpose....: Lifecycle test of an image from the outside (docker on the host):
 #              create  - empty data directory -> database, setup/ hook, healthy
 #              restart - docker stop (clean shutdown in the alert log), start ->
 #                        startup/ hook again, setup/ not again, healthy
+#                        stuck archiver (ORA-19809): probe 6, not healthy
 #              hookfail- a failing startup hook stops the container with the
 #                        script name and exit code in the log
 #              upgrade - (--from IMAGE) create with IMAGE, start with the image
@@ -29,6 +30,7 @@
 # CHANGE LOG:
 # 2026-12-11  oes  Initial release                                    0.1.0
 # 2026-12-14  oes  TCPS test (--tcps)                                 0.2.0
+# 2026-12-26  oes  Stuck archiver: probe exit 6, healthcheck          0.3.0
 # ------------------------------------------------------------------------------
 set -euo pipefail
 SCRIPT_NAME=$(basename "$0")
@@ -223,6 +225,55 @@ test_create() {
 }
 
 # ------------------------------------------------------------------------------
+# Function: probe_rc
+# Purpose.: Exit code of the image probe or the healthcheck in a container
+# Args....: $1  container, $2  script variable (CHECK_DB_FILE|CHECK_DB_LOCK_FILE)
+# ------------------------------------------------------------------------------
+probe_rc() {
+    local rc=0
+    docker exec "$1" bash -c "\"\$ORACLE_BASE/\$$2\" >/dev/null 2>&1" || rc=$?
+    echo "${rc}"
+}
+
+# ------------------------------------------------------------------------------
+# Function: test_stuck_archiver
+# Purpose.: Archiver stuck (recovery area limit below usage, ORA-19809): the
+#           probe returns 6 (oradba status --check, oradba issue 246), the
+#           healthcheck is not 0; limit back -> both 0 again
+# Args....: $1  container (running, healthy, ARCHIVELOG)
+# ------------------------------------------------------------------------------
+test_stuck_archiver() {
+    local c="$1" orig used rc="" w=0
+    orig=$(sql "${c}" "SELECT value FROM v\$parameter WHERE name = 'db_recovery_file_dest_size'" | tr -d '[:space:]')
+    used=$(sql "${c}" "SELECT CEIL((space_used - space_reclaimable) / 1048576) FROM v\$recovery_file_dest" | tr -d '[:space:]')
+    if [[ ! "${orig}" =~ ^[0-9]+$ || ! "${used}" =~ ^[0-9]+$ ]]; then
+        fail "stuck archiver: recovery area values not readable (size '${orig}', used '${used}')"
+        return 1
+    fi
+    log "stuck archiver: limit below usage (${used} MB used), forced log switches"
+    sql "${c}" "ALTER SYSTEM SET db_recovery_file_dest_size = $((used > 51 ? used - 50 : 1))M SCOPE=MEMORY" >/dev/null
+    for _ in 1 2 3 4; do
+        docker exec -d -e ORACLE_SID="${SID}" "${c}" bash -c "echo 'ALTER SYSTEM SWITCH LOGFILE;' | sqlplus -s / as sysdba" >/dev/null
+    done
+    while ((w < 180)); do
+        rc=$(probe_rc "${c}" CHECK_DB_FILE)
+        [[ "${rc}" == "6" ]] && break
+        sleep 5
+        w=$((w + 5))
+    done
+    if [[ "${rc}" == "6" ]]; then pass "stuck archiver: probe exit 6 after ${w}s"; else fail "stuck archiver: probe exit '${rc}', expected 6"; fi
+    if [[ "$(probe_rc "${c}" CHECK_DB_LOCK_FILE)" != "0" ]]; then pass "stuck archiver: healthcheck not healthy"; else fail "stuck archiver: healthcheck still 0"; fi
+    sql "${c}" "ALTER SYSTEM SET db_recovery_file_dest_size = ${orig} SCOPE=MEMORY" >/dev/null || true
+    w=0
+    while ((w < 120)); do
+        [[ "$(probe_rc "${c}" CHECK_DB_FILE)" == "0" ]] && break
+        sleep 5
+        w=$((w + 5))
+    done
+    if ((w < 120)); then pass "stuck archiver: limit restored, probe 0 again after ${w}s"; else fail "stuck archiver: probe not 0 after restoring the limit"; fi
+}
+
+# ------------------------------------------------------------------------------
 # Function: test_restart
 # Purpose.: Stop the created container, start a new one on the same data
 # ------------------------------------------------------------------------------
@@ -236,6 +287,7 @@ test_restart() {
     if [[ "$(wc -l <"${RUN_DIR}/data/startup_hook.log" | tr -d ' ')" == "2" ]]; then pass "restart: startup/ hook ran again"; else fail "restart: startup/ hook count not 2"; fi
     if [[ "$(sql rt-restart 'SELECT COUNT(*) FROM system.oradba_rt_setup' | tr -d '[:space:]')" == "1" ]]; then pass "restart: setup/ hook not run again"; else fail "restart: setup/ hook ran again"; fi
     if grep -q 'exists - starting it' <<<"$(docker logs rt-restart 2>&1)"; then pass "restart: start path (no create)"; else fail "restart: no start path line"; fi
+    test_stuck_archiver rt-restart || true
     stop_check rt-restart restart
 }
 

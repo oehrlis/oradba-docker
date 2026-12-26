@@ -61,7 +61,7 @@ RUN --mount=type=secret,id=mos_user,uid=54321,mode=0400 \
 # Stage oradba: lifecycle scripts (oradba release tarball, pinned by sha256)
 # ------------------------------------------------------------------------------
 FROM base AS oradba
-ARG ORADBA_VERSION=1.2.0
+ARG ORADBA_VERSION=1.3.1
 ARG ORADBA_SHA256=c98ac29665da3fd67fd7606c387ed0b014cc6609c0cce52f210d65a52bae6e76
 ADD --checksum=sha256:${ORADBA_SHA256} --chown=54321:54321 \
     https://github.com/oehrlis/oradba/releases/download/v${ORADBA_VERSION}/oradba-${ORADBA_VERSION}.tar.gz /tmp/oradba.tar.gz
@@ -79,7 +79,7 @@ FROM base AS final
 ARG ORACLE_RU=19.33
 ARG ORACLE_EDITION=EE
 ARG IMAGE_VERSION=0.2.0
-ARG ORADBA_VERSION=1.2.0
+ARG ORADBA_VERSION=1.3.1
 ARG DB_COMPONENTS=security
 COPY --from=builder /opt/oracle/product /opt/oracle/product
 COPY --from=builder /opt/oracle/oraInventory /opt/oracle/oraInventory
